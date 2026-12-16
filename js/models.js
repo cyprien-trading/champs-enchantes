@@ -84,6 +84,17 @@ export const G = {
     sh.bezierCurveTo(-s * 1.1, s * 0.9, -s * 0.1, s * 0.6, 0, 0);
     return new THREE.ShapeGeometry(sh, 4);
   }),
+  // corps des esprits : un bloc tout doux, un peu plus haut que large, légèrement évasé en bas
+  marsh: () => cached('marsh', () => {
+    const pts = [];
+    for (let i = 0; i <= 28; i++) {
+      const t = -Math.PI / 2 + (i / 28) * Math.PI, c = Math.cos(t), sn = Math.sin(t);
+      const y = 0.5 * Math.sign(sn) * Math.pow(Math.abs(sn), 2 / 3.2);
+      const x = 0.44 * Math.pow(Math.abs(c), 2 / 3.2) * (1 - 0.07 * (y / 0.5));
+      pts.push(new THREE.Vector2(Math.max(x, 0.0001), y));
+    }
+    return new THREE.LatheGeometry(pts, 26);
+  }),
   drop: () => cached('drop', () => {
     const pts = [];
     for (let i = 0; i <= 14; i++) {
@@ -119,12 +130,12 @@ function bladeGeom(w, h, lean = 0) {
 function rng(seed) { let s = seed >>> 0; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
 
 // Une touffe par culture. Base au sol en y = 0.
-export const CROP_HEIGHT = [0.6, 1.1, 0.4, 0.8, 1.6, 2.2];
+export const CROP_HEIGHT = [1.2, 1.1, 0.4, 0.8, 1.6, 2.2];   // l'herbe est deux fois plus haute qu'au début
 export function cropGeometry(ring) {
   const r = rng(100 + ring), parts = [];
   const around = (n, rad) => Array.from({ length: n }, (_, i) => { const a = (i / n) * Math.PI * 2 + r() * 0.6; const d = rad * (0.4 + r() * 0.6); return [Math.cos(a) * d, Math.sin(a) * d, a]; });
   if (ring === 0) { // herbe
-    for (const [x, z, a] of around(8, 0.45)) parts.push(part(bladeGeom(0.16, 0.45 + r() * 0.25, (r() - 0.5) * 0.25), r() < 0.5 ? '#6fcf4a' : '#4fae36', [x, 0, z], [0, a, 0]));
+    for (const [x, z, a] of around(8, 0.45)) parts.push(part(bladeGeom(0.16, 0.9 + r() * 0.5, (r() - 0.5) * 0.5), r() < 0.5 ? '#6fcf4a' : '#4fae36', [x, 0, z], [0, a, 0]));
   } else if (ring === 1) { // blé
     for (const [x, z, a] of around(7, 0.4)) {
       const h = 0.85 + r() * 0.3;
@@ -298,10 +309,7 @@ export function buildPlayer() {
   head.add(mesh(G.cyl(0.405, 0.405, 0.07, 20, true), toon('#e9513f'), [0, 0.32, -0.01], [-0.08, 0, 0]));
   const toolMount = new THREE.Group(); body.add(toolMount);
   const bagMount = new THREE.Group(); bagMount.position.set(0, 0.8, -0.3); body.add(bagMount);
-  // ombre
-  const shadow = new THREE.Mesh(G.circle(0.5, 20), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.22, depthWrite: false }));
-  shadow.rotation.x = -Math.PI / 2; shadow.position.y = 0.03; root.add(shadow);
-  return { root, body, legL, legR, armL, armR, head, toolMount, bagMount, shadow };
+  return { root, body, legL, legR, armL, armR, head, toolMount, bagMount };
 }
 
 // Outils : chacun a son modèle et sa façon d'être tenu.
@@ -423,9 +431,15 @@ export function buildBag(index, straps = true) {
 }
 
 // ---------- esprits ----------
-const SHAPE_TOP = { round: 0.47, drop: 0.72, cloud: 0.5, swirl: 0.47, seed: 0.56 };
-const SHAPE_FRONT = { round: 0.44, drop: 0.42, cloud: 0.46, swirl: 0.44, seed: 0.26 };
+// Tous les esprits ont le même genre de corps : un bloc arrondi avec une petite mèche sur la tête,
+// deux petits bras, deux petits pieds et de grands yeux. La forme (shape) change un peu les proportions.
+const BODY = { round: [1, 1, 0.92], drop: [0.95, 1.05, 0.9], cloud: [1.1, 0.94, 0.95], swirl: [1, 1, 0.92], seed: [0.84, 1.08, 0.8] };
 const GLOW = [0, 0, 0.04, 0.28, 0.45, 0.4];
+// rayon horizontal du corps (avant mise à l'échelle) à la hauteur y
+const bodyR = (y) => { const k = Math.min(1, Math.abs(y) / 0.5); return 0.44 * Math.pow(Math.max(0, 1 - Math.pow(k, 3.2)), 1 / 3.2) * (1 - 0.07 * (y / 0.5)); };
+// parties qui occupent déjà le haut de la tête (pas de mèche alors)
+const TOP_PARTS = new Set(['grassHair', 'earsPointy', 'earsLong', 'earsRound', 'earsSmall', 'horn', 'hatStraw', 'hatHoled', 'wheatTop', 'crownWheat', 'cloverTop', 'hatLeaf',
+  'crest', 'antennae', 'antennaeLong', 'lavenderSprig', 'antlers', 'flowerTop', 'hatPetal', 'longStrands', 'tallGrass', 'windSwirl', 'cloverHalo']);
 
 export function buildSpirit(def, shiny = false) {
   const root = new THREE.Group();
@@ -434,35 +448,40 @@ export function buildSpirit(def, shiny = false) {
   const glowAmt = GLOW[def.r] + (shiny ? 0.25 : 0);
   const bodyColor = shiny ? new THREE.Color(def.color).lerp(new THREE.Color('#fff4c0'), 0.25).getStyle() : def.color;
   const emissive = shiny ? '#ffcc33' : def.color;
-  const mat = toon(bodyColor, { emissive, emissiveIntensity: glowAmt });
-  const m2 = toon(def.color2, { emissive: def.color2, emissiveIntensity: glowAmt * 0.8 });
-  const top = SHAPE_TOP[def.shape], front = SHAPE_FRONT[def.shape];
+  const mat = toon(bodyColor, { emissive, emissiveIntensity: glowAmt + 0.06 });
+  const m2 = toon(def.color2, { emissive: def.color2, emissiveIntensity: glowAmt * 0.8 + 0.05 });
+  const [sx, sy, sz] = BODY[def.shape] || BODY.round;
+  const top = 0.5 * sy - 0.01, eyeY = 0.1 * sy, front = bodyR(eyeY / sy) * sz;
+  const surf = (y, a) => { const r = bodyR(y / sy); return [Math.sin(a) * r * sx, y, Math.cos(a) * r * sz]; };  // point sur le corps, a = 0 devant
+  const flap = (o, axis, amp, speed, phase = 0) => anim.push({ o, type: 'flap', axis, amp, speed, phase, base: o.rotation[axis] });
   // corps
-  if (def.shape === 'round') g.add(outline(mesh(G.sphere(0.5, 22, 16), mat, null, null, [1, 0.95, 1])));
-  else if (def.shape === 'drop') g.add(outline(mesh(G.drop(), mat)));
-  else if (def.shape === 'seed') g.add(outline(mesh(G.sphere(0.5, 18, 14), mat, null, null, [0.75, 1.12, 0.55])));
-  else if (def.shape === 'cloud') {
-    for (const [x, y, z, r] of [[0, 0, 0, 0.42], [-0.3, -0.08, 0, 0.3], [0.3, -0.06, 0, 0.32], [0.05, 0.25, -0.05, 0.3], [0, -0.1, -0.2, 0.33]]) g.add(outline(mesh(G.sphere(r, 16, 12), mat, [x, y, z])));
-  } else if (def.shape === 'swirl') {
-    g.add(outline(mesh(G.sphere(0.46, 20, 14), mat)));
-    g.add(mesh(G.torus(0.12, 0.05, 6, 12, Math.PI * 1.5), mat, [0, 0.5, 0], [0, 0, 0.5]));
+  g.add(outline(mesh(G.marsh(), mat, null, null, [sx, sy, sz])));
+  if (def.shape === 'cloud') for (const [x, y, r] of [[-0.2, top + 0.02, 0.2], [0.05, top + 0.08, 0.24], [0.27, top, 0.17]]) g.add(outline(mesh(G.sphere(r, 14, 10), mat, [x, y, -0.04])));
+  if (def.shape === 'swirl') g.add(mesh(G.torus(0.12, 0.05, 6, 12, Math.PI * 1.5), mat, [0, top + 0.08, 0], [0, 0, 0.5]));
+  // petite mèche sur la tête, qui ondule
+  if (def.shape !== 'cloud' && def.shape !== 'swirl' && !def.parts.some(p => TOP_PARTS.has(p))) {
+    const wisp = new THREE.Group(); wisp.position.set(0, top - 0.03, -0.02); g.add(wisp);
+    wisp.add(outline(mesh(G.drop(), m2, [0, 0.2, 0], [0, 0, 0.15], [0.34, 0.44, 0.34]), 0.02));
+    wisp.add(mesh(G.drop(), m2, [0.12, 0.1, 0.02], [0, 0, -0.55], [0.18, 0.24, 0.18]));
+    flap(wisp, 'z', 0.14, 2.6);
   }
-  // yeux
+  // grands yeux
   const golden = def.parts.includes('goldenEyes');
-  const eyeY = def.shape === 'drop' ? 0.02 : 0.06;
   const ez = front;
   for (const s of [-1, 1]) {
-    g.add(mesh(G.sphere(0.13, 14, 10), toon('#ffffff', { emissive: '#ffffff', emissiveIntensity: 0.2 }), [0.17 * s, eyeY, ez - 0.04], null, [0.85, 1.05, 0.55]));
-    g.add(mesh(G.sphere(0.08, 12, 8), toon(golden ? '#ffb000' : '#1e140c', golden ? { emissive: '#ffb000', emissiveIntensity: 0.6 } : {}), [0.17 * s, eyeY - 0.01, ez + 0.02], null, [0.85, 1.1, 0.5]));
-    g.add(mesh(G.sphere(0.025, 6, 4), toon('#ffffff', { emissive: '#ffffff', emissiveIntensity: 1 }), [0.17 * s + 0.03, eyeY + 0.04, ez + 0.06]));
+    g.add(mesh(G.sphere(0.145, 14, 10), toon('#ffffff', { emissive: '#ffffff', emissiveIntensity: 0.2 }), [0.17 * s, eyeY, ez - 0.05], null, [0.85, 1.1, 0.5]));
+    g.add(mesh(G.sphere(0.09, 12, 8), toon(golden ? '#ffb000' : '#1e140c', golden ? { emissive: '#ffb000', emissiveIntensity: 0.6 } : {}), [0.17 * s, eyeY - 0.015, ez + 0.01], null, [0.85, 1.15, 0.45]));
+    g.add(mesh(G.sphere(0.028, 6, 4), toon('#ffffff', { emissive: '#ffffff', emissiveIntensity: 1 }), [0.17 * s + 0.035, eyeY + 0.045, ez + 0.05]));
   }
-  g.add(mesh(G.torus(0.05, 0.013, 4, 10, Math.PI), toon('#3a2216'), [0, eyeY - 0.16, ez - 0.02], [0, 0, Math.PI]));
-  // petits bras
-  for (const s of [-1, 1]) g.add(outline(mesh(G.sphere(0.09, 10, 8), mat, [0.47 * s, -0.12, 0.08], null, [0.9, 1.1, 0.9]), 0.02));
+  g.add(mesh(G.torus(0.05, 0.013, 4, 10, Math.PI), toon('#3a2216'), [0, eyeY - 0.17, ez - 0.03], [0, 0, Math.PI]));
+  // petits bras et petits pieds
+  for (const s of [-1, 1]) {
+    g.add(outline(mesh(G.sphere(0.1, 10, 8), mat, [(0.44 * sx + 0.01) * s, -0.1, 0.03], [0, 0, 0.5 * s], [0.75, 1.25, 0.8]), 0.02));
+    g.add(outline(mesh(G.sphere(0.11, 10, 8), mat, [0.17 * sx * s, -0.5 * sy - 0.01, 0.06], null, [1.05, 0.55, 1.3]), 0.02));
+  }
 
   const P = (geom, m, pos, rot, scl) => { const o = mesh(geom, m, pos, rot, scl); g.add(o); return o; };
   const blade = (w, h, color, pos, rot) => P(bladeGeom(w, h, 0), toon(color, { side: THREE.DoubleSide, emissive: color, emissiveIntensity: glowAmt * 0.6 }), pos, rot);
-  const flap = (o, axis, amp, speed, phase = 0) => anim.push({ o, type: 'flap', axis, amp, speed, phase, base: o.rotation[axis] });
   const spin = (o, axis, speed) => anim.push({ o, type: 'spin', axis, speed });
   const wingMat = (c, op = 0.6) => new THREE.MeshToonMaterial({ color: c, gradientMap: gradient(), transparent: true, opacity: op, side: THREE.DoubleSide, emissive: new THREE.Color(c), emissiveIntensity: 0.35 });
   const clover = (c, s, pos, rot, n = 3) => { const grp = new THREE.Group(); for (let k = 0; k < n; k++) grp.add(mesh(G.heart(s), toon(c, { side: THREE.DoubleSide, emissive: c, emissiveIntensity: glowAmt }), null, [0, 0, (k / n) * Math.PI * 2])); grp.position.set(...pos); grp.rotation.set(...rot); g.add(grp); return grp; };
@@ -479,19 +498,19 @@ export function buildSpirit(def, shiny = false) {
     switch (p) {
       case 'grassHair': for (let i = 0; i < 6; i++) blade(0.09, 0.32, def.color2, [(i - 2.5) * 0.06, top - 0.04, (i % 2) * 0.06 - 0.03], [0.2 * (i % 2 ? 1 : -1), i * 0.6, (i - 2.5) * 0.15]); break;
       case 'grassBack': for (let i = 0; i < 8; i++) { const a = -0.9 + i * 0.25; blade(0.1, 0.3, def.color2, [Math.sin(a) * 0.3, 0.3, -0.3], [-0.5, a, 0]); } break;
-      case 'earsPointy': for (const s of [-1, 1]) P(G.cone(0.1, 0.32, 8), m2, [0.27 * s, top - 0.02, 0], [0, 0, -0.55 * s]); break;
-      case 'earsLong': for (const s of [-1, 1]) P(G.capsule(0.08, 0.42), m2, [0.15 * s, top + 0.28, -0.04], [-0.1, 0, -0.18 * s]); break;
-      case 'earsRound': for (const s of [-1, 1]) P(G.sphere(0.16, 12, 8), m2, [0.3 * s, top - 0.08, -0.05], null, [1, 1, 0.35]); break;
-      case 'earsSmall': for (const s of [-1, 1]) P(G.cone(0.08, 0.2, 8), m2, [0.25 * s, top - 0.02, 0], [0, 0, -0.5 * s]); break;
+      case 'earsPointy': for (const s of [-1, 1]) outline(P(G.cone(0.11, 0.34, 8), m2, [0.27 * s, top + 0.04, 0], [0, 0, -0.5 * s]), 0.02); break;
+      case 'earsLong': for (const s of [-1, 1]) outline(P(G.capsule(0.08, 0.42), m2, [0.15 * s, top + 0.28, -0.04], [-0.1, 0, -0.18 * s]), 0.02); break;
+      case 'earsRound': for (const s of [-1, 1]) outline(P(G.sphere(0.16, 12, 8), m2, [0.3 * s, top - 0.04, -0.05], null, [1, 1, 0.35]), 0.02); break;
+      case 'earsSmall': for (const s of [-1, 1]) outline(P(G.cone(0.08, 0.22, 8), m2, [0.25 * s, top + 0.03, 0], [0, 0, -0.5 * s]), 0.02); break;
       case 'dew': for (const [x, y, z] of [[0.3, 0.25, 0.25], [-0.32, 0.1, 0.3], [0.1, 0.42, 0.15], [-0.2, -0.25, 0.35], [0.38, -0.15, 0.2]]) P(G.sphere(0.065, 8, 6), wingMat('#e6fdff', 0.8), [x, y, z]); break;
       case 'wingsClear': wingPair(() => G.leaf(0.18, 0.55), def.color2, 0.55, 0.15, -0.3, 0.9, 7); break;
-      case 'horn': P(G.cone(0.07, 0.4, 6), toon('#b8ffd8', { emissive: '#4fffa0', emissiveIntensity: 0.6 }), [0, top + 0.08, 0.22], [0.45, 0, 0]); break;
+      case 'horn': outline(P(G.cone(0.08, 0.45, 8), toon('#b8ffd8', { emissive: '#4fffa0', emissiveIntensity: 0.6 }), [0, top + 0.16, 0.16], [0.35, 0, 0]), 0.02); break;
       case 'mane': for (let i = 0; i < 6; i++) blade(0.12, 0.3, def.color2, [0, top - 0.05 - i * 0.05, 0.1 - i * 0.12], [-0.6 - i * 0.2, 0, 0]); break;
       case 'straws': for (let i = 0; i < 8; i++) { const a = i * 0.8; P(G.cyl(0.015, 0.015, 0.36, 4), m2, [Math.cos(a) * 0.38, 0.15 + Math.sin(i * 1.7) * 0.25, Math.sin(a) * 0.35], [Math.sin(a) * 0.8, 0, -Math.cos(a) * 0.8]); } break;
       case 'tailThin': P(G.torus(0.18, 0.022, 4, 12, Math.PI), m2, [0, -0.1, -0.55], [0, Math.PI / 2, 0]); break;
-      case 'hatStraw': P(G.cyl(0.42, 0.42, 0.04, 18), toon('#e8c45a'), [0, top - 0.04, 0]); P(G.cyl(0.2, 0.24, 0.18, 14), toon('#e8c45a'), [0, top + 0.06, 0]); P(G.cyl(0.245, 0.245, 0.05, 14, true), toon('#c0392b'), [0, top + 0.0, 0]); break;
-      case 'hatHoled': P(G.cyl(0.44, 0.44, 0.04, 16), toon('#b8963a'), [0, top - 0.04, 0], [0.1, 0, 0.08]); P(G.cyl(0.2, 0.25, 0.2, 12), toon('#b8963a'), [0, top + 0.07, 0], [0.1, 0, 0.08]); P(G.circle(0.05, 8), toon('#3a2816', { side: THREE.DoubleSide }), [0.1, top + 0.09, 0.22], [0.2, 0, 0]); break;
-      case 'patches': P(G.box(0.16, 0.16, 0.02), toon('#7a9ad0'), [-0.2, -0.15, 0.42], [0, -0.4, 0.2]); P(G.box(0.13, 0.13, 0.02), toon('#d07a7a'), [0.25, 0.2, 0.38], [0, 0.5, -0.3]); break;
+      case 'hatStraw': P(G.cyl(0.46, 0.46, 0.04, 18), toon('#e8c45a'), [0, top + 0.02, 0]); P(G.cyl(0.2, 0.24, 0.18, 14), toon('#e8c45a'), [0, top + 0.12, 0]); P(G.cyl(0.245, 0.245, 0.05, 14, true), toon('#c0392b'), [0, top + 0.06, 0]); break;
+      case 'hatHoled': P(G.cyl(0.48, 0.48, 0.04, 16), toon('#b8963a'), [0, top + 0.02, 0], [0.1, 0, 0.08]); P(G.cyl(0.2, 0.25, 0.2, 12), toon('#b8963a'), [0, top + 0.13, 0], [0.1, 0, 0.08]); P(G.circle(0.05, 8), toon('#3a2816', { side: THREE.DoubleSide }), [0.1, top + 0.15, 0.22], [0.2, 0, 0]); break;
+      case 'patches': P(G.box(0.16, 0.16, 0.02), toon('#7a9ad0'), surf(-0.2, -0.5), [0, -0.5, 0.2]); P(G.box(0.13, 0.13, 0.02), toon('#d07a7a'), surf(0.28, 0.65), [0, 0.65, -0.3]); break;
       case 'wheatTop': P(G.cyl(0.015, 0.015, 0.25, 4), toon('#c9a640'), [0, top + 0.1, 0]); P(G.octa(0.07), m2, [0, top + 0.28, 0], null, [1, 2.2, 1]); break;
       case 'tailFan': for (let i = 0; i < 5; i++) { const a = -0.6 + i * 0.3; P(G.box(0.07, 0.75, 0.03), i % 2 ? m2 : mat, [Math.sin(a) * 0.3, 0.3, -0.5], [-0.6, 0, -a]); } break;
       case 'tailFanLavender': for (let i = 0; i < 7; i++) { const a = -0.9 + i * 0.3; const o = new THREE.Group(); o.position.set(0, 0, -0.45); o.rotation.set(-0.5, 0, -a); o.add(mesh(G.cyl(0.05, 0.06, 0.8, 5), toon('#9a6fe0', { emissive: '#9a6fe0', emissiveIntensity: glowAmt }), [0, 0.45, 0])); o.add(mesh(G.sphere(0.07, 8, 6), m2, [0, 0.88, 0])); g.add(o); } break;
@@ -509,30 +528,30 @@ export function buildSpirit(def, shiny = false) {
       case 'wingsPetal': wingPair(() => G.leaf(0.2, 0.42), def.color2, 0.75, 0.15, -0.3, 1.0, 14); break;
       case 'stripes':
         if (def.shape === 'seed') for (const x of [-0.18, 0, 0.18]) P(G.torus(0.42, 0.018, 4, 20, Math.PI), m2, [x, 0, 0], [0, Math.PI / 2, -Math.PI / 2], [1, 1.3, 0.75]);
-        else for (const y of [-0.15, 0.1]) P(G.torus(0.48 - Math.abs(y) * 0.3, 0.035, 4, 20), toon('#3a2816'), [0, y, 0], [Math.PI / 2, 0, 0]);
+        else for (const y of [-0.15, 0.1]) P(G.torus(bodyR(y) * sx + 0.01, 0.035, 4, 24), toon('#3a2816'), [0, y, 0], [Math.PI / 2, 0, 0], [1, sz / sx, 1]);
         break;
       case 'cloverForehead': clover(def.color2, 0.07, [0, eyeY + 0.22, ez - 0.02], [0, 0, 0]); break;
       case 'wingsClover4': for (const s of [-1, 1]) for (const k of [0, 1]) { const pivot = new THREE.Group(); pivot.position.set(0.2 * s, 0.1 - k * 0.2, -0.3); pivot.add(mesh(G.heart(0.28), wingMat(def.color2, 0.8), null, [0, 0, -s * (1.2 + k * 0.7)])); pivot.rotation.y = s * 0.5; g.add(pivot); flap(pivot, 'y', 0.4 * s, 6, k); } break;
       case 'cloverHalo': { const c = clover('#ffd23a', 0.13, [0, top + 0.35, 0], [0, 0, 0], 4); c.children.forEach(ch => { ch.material = toon('#ffe066', { emissive: '#ffc400', emissiveIntensity: 0.9, side: THREE.DoubleSide }); }); spin(c, 'y', 1.5); break; }
-      case 'clovers': for (let i = 0; i < 12; i++) { const a = i * 2.4, y = -0.35 + (i / 12) * 0.7; const rr = Math.sqrt(Math.max(0.05, 0.25 - y * y)); clover('#5fd45a', 0.07, [Math.cos(a) * rr * 1.02, y, Math.sin(a) * rr * 1.02], [0, -a + Math.PI / 2, 0]); } break;
+      case 'clovers': for (let i = 0; i < 12; i++) { const a = i * 2.4, y = -0.35 + (i / 12) * 0.7; const [x, yy, z] = surf(y, a); clover('#5fd45a', 0.07, [x * 1.03, yy, z * 1.03], [0, a, 0]); } break;
       case 'goldClover': { const c = clover('#ffd23a', 0.1, [0, -0.2, ez + 0.02], [0, 0, 0], 4); c.children.forEach(ch => { ch.material = toon('#ffe066', { emissive: '#ffc400', emissiveIntensity: 0.9, side: THREE.DoubleSide }); }); break; }
       case 'wingsButterfly': for (const s of [-1, 1]) { const pivot = new THREE.Group(); pivot.position.set(0.15 * s, 0.1, -0.35); pivot.add(mesh(G.circle(0.3, 14), wingMat(def.color2, 0.85), [0.3 * s, 0.12, 0])); pivot.add(mesh(G.circle(0.2, 12), wingMat(def.color2, 0.85), [0.22 * s, -0.22, 0])); pivot.rotation.y = s * 0.4; g.add(pivot); flap(pivot, 'y', 0.6 * s, 5); } break;
       case 'basket': P(G.cyl(0.13, 0.1, 0.14, 10), toon('#c99a52'), [0.52, -0.22, 0.12]); P(G.torus(0.1, 0.015, 4, 10, Math.PI), toon('#a87a3a'), [0.52, -0.15, 0.12]); P(G.cyl(0.03, 0.03, 0.12, 4), toon('#9a6fe0'), [0.5, -0.1, 0.12]); break;
       case 'lavenderSprig': P(G.cyl(0.012, 0.012, 0.22, 4), toon('#5f8a4a'), [0, top + 0.08, 0]); P(G.cyl(0.04, 0.05, 0.2, 5), m2, [0, top + 0.28, 0]); break;
-      case 'spikes': for (let i = 0; i < 16; i++) { const a = i * 2.39, y = 0.45 - (i / 16) * 0.65; const rr = Math.sqrt(Math.max(0.02, 0.25 - y * y)); const dir = new THREE.Vector3(Math.cos(a) * rr, y, Math.sin(a) * rr - 0.1).normalize(); if (dir.z > 0.55) continue; const o = mesh(G.cone(0.05, 0.28, 5), m2); o.position.copy(dir.clone().multiplyScalar(0.5)); o.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir); g.add(o); } break;
+      case 'spikes': for (const [row, y] of [[0, 0.44], [1, 0.2], [2, -0.06], [3, -0.3]]) for (let k = 0; k <= 6; k++) { const a = Math.PI / 2 + ((k + (row % 2) * 0.5) / 6.5) * Math.PI; const pt = new THREE.Vector3(...surf(y, a)); const dir = new THREE.Vector3(pt.x, 0.25 + y * 0.6, pt.z).normalize(); const o = mesh(G.cone(0.055, 0.28, 5), m2); o.position.copy(pt).addScaledVector(dir, 0.06); o.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir); g.add(o); } break;
       case 'wingsFlower': for (const s of [-1, 1]) { const pivot = new THREE.Group(); pivot.position.set(0.25 * s, 0.1, -0.2); for (let k = 0; k < 7; k++) pivot.add(mesh(G.sphere(0.09, 8, 6), toon('#a35cf0', { emissive: '#a35cf0', emissiveIntensity: glowAmt }), [s * (0.12 + k * 0.1), 0.05 + Math.sin(k * 0.6) * 0.18, -0.05])); pivot.rotation.y = s * 0.3; g.add(pivot); flap(pivot, 'z', 0.35 * s, 3); } break;
       case 'windSwirl': { const t = mesh(G.torus(0.62, 0.035, 6, 28, Math.PI * 1.6), wingMat('#ffffff', 0.7), null, [Math.PI / 2 - 0.3, 0, 0]); g.add(t); spin(t, 'z', 2); break; }
       case 'longStrands': for (let i = 0; i < 9; i++) { const a = -1.3 + i * 0.33; blade(0.1, 0.6, def.color2, [Math.sin(a) * 0.32, top - 0.05, Math.cos(a) * 0.1 - 0.15], [Math.PI - 0.25, a, 0]); } break;
       case 'tailBushy': P(G.sphere(0.25, 12, 10), m2 === m2 ? mat : mat, [0, 0.1, -0.55], [0.6, 0, 0], [0.8, 1.5, 0.8]); P(G.sphere(0.13, 10, 8), toon(def.color2), [0, 0.45, -0.72]); break;
-      case 'spots': for (const [x, y] of [[0.25, 0.2], [-0.3, 0.05], [0.1, -0.25], [-0.12, 0.3], [0.35, -0.1]]) P(G.sphere(0.07, 8, 6), m2, [x, y, Math.sqrt(Math.max(0.01, 0.24 - x * x - y * y))], null, [1, 1, 0.4]); break;
+      case 'spots': for (const [a, y] of [[0.9, 0.28], [-1.1, 0.02], [0.6, -0.28], [-0.7, 0.34], [1.3, -0.08]]) P(G.sphere(0.07, 8, 6), m2, surf(y, a), [0, a, 0], [1, 1, 0.4]); break;
       case 'antlers': for (const s of [-1, 1]) { const grp = new THREE.Group(); grp.position.set(0.18 * s, top - 0.04, -0.02); grp.rotation.z = -0.35 * s; const am = toon('#f2dcae'); grp.add(mesh(G.cyl(0.03, 0.04, 0.55, 6), am, [0, 0.27, 0])); grp.add(mesh(G.cyl(0.025, 0.03, 0.3, 6), am, [0.12 * s, 0.42, 0], [0, 0, -0.9 * s])); grp.add(mesh(G.cyl(0.025, 0.03, 0.25, 6), am, [-0.06 * s, 0.6, 0], [0, 0, 0.6 * s])); for (const [x, y] of [[0, 0.56], [0.24 * s, 0.5], [-0.12 * s, 0.7], [0.05 * s, 0.3]]) grp.add(mesh(G.sphere(0.06, 8, 6), toon(def.color2, { emissive: def.color2, emissiveIntensity: 0.5 }), [x, y, 0])); g.add(grp); } break;
-      case 'tallGrass': for (let i = 0; i < 18; i++) { const a = (i / 18) * Math.PI * 2; const o = blade(0.12, 0.5, i % 2 ? '#a8d84a' : '#7fb83a', [Math.cos(a) * 0.38, -0.2 + (i % 3) * 0.2, Math.sin(a) * 0.38 - 0.02], [0, -a + Math.PI / 2, -0.3]); if (o.position.z > 0.3) o.visible = false; flap(o, 'z', 0.15, 2, i); } break;
+      case 'tallGrass': for (let i = 0; i < 18; i++) { const a = (i / 18) * Math.PI * 2, y = -0.2 + (i % 3) * 0.2; const [x, , z] = surf(y, a); const o = blade(0.12, 0.5, i % 2 ? '#a8d84a' : '#7fb83a', [x * 0.97, y, z * 0.97], [0, a + Math.PI / 2, -0.3]); if (z > 0.25) o.visible = false; flap(o, 'z', 0.15, 2, i); } break;
       case 'flowerTop': P(G.cyl(0.012, 0.012, 0.16, 4), toon('#5f9a3a'), [0, top + 0.06, 0]); P(G.star(10, 0.14, 0.08), toon('#ffc21a', { side: THREE.DoubleSide }), [0, top + 0.16, 0.02], [-0.3, 0, 0]); P(G.circle(0.06, 8), toon('#6b3d17'), [0, top + 0.165, 0.035], [-0.3, 0, 0]); break;
       case 'cheeks': for (const s of [-1, 1]) P(G.sphere(0.14, 10, 8), m2, [0.25 * s, -0.12, 0.3]); break;
       case 'hatPetal': for (let i = 0; i < 9; i++) { const a = (i / 9) * Math.PI * 2; P(G.leaf(0.1, 0.25), toon('#ffc21a', { side: THREE.DoubleSide }), [Math.cos(a) * 0.12, top - 0.02, Math.sin(a) * 0.12], [-Math.PI / 2 + 0.35, 0, -a + Math.PI / 2]); } P(G.sphere(0.12, 10, 8), toon('#8a5a22'), [0, top + 0.02, 0], null, [1, 0.5, 1]); break;
       case 'wingsBird': case 'wingsBirdFast': { const fast = p === 'wingsBirdFast'; for (const s of [-1, 1]) { const pivot = new THREE.Group(); pivot.position.set(0.4 * s, 0.05, -0.05); pivot.add(mesh(G.sphere(0.2, 10, 8), fast ? wingMat(def.color2, 0.75) : m2, [0.15 * s, 0, 0], null, [1.2, 0.35, 0.8])); g.add(pivot); flap(pivot, 'z', 0.5 * s, fast ? 30 : 6); } break; }
       case 'raysPetal': { const grp = new THREE.Group(); grp.position.z = -0.12; for (let i = 0; i < 12; i++) { const a = (i / 12) * Math.PI * 2; grp.add(mesh(G.leaf(0.12, 0.38), toon('#ffe14a', { side: THREE.DoubleSide, emissive: '#ffb000', emissiveIntensity: 0.6 }), [Math.cos(a) * 0.5, Math.sin(a) * 0.5, 0], [0, 0, a - Math.PI / 2])); } g.add(grp); spin(grp, 'z', 0.8); break; }
-      case 'sunFace': P(G.circle(0.38, 20), toon('#6b3d17'), [0, 0.02, ez - 0.07]); for (let i = 0; i < 16; i++) { const a = (i / 16) * Math.PI * 2; P(G.leaf(0.13, 0.42), toon('#ffc21a', { side: THREE.DoubleSide, emissive: '#ffb000', emissiveIntensity: 0.4 }), [Math.cos(a) * 0.46, Math.sin(a) * 0.46, 0.15], [0, 0, a - Math.PI / 2]); } break;
+      case 'sunFace': P(G.sphere(0.38, 20, 14), toon('#6b3d17'), [0, 0.02, ez - 0.13], null, [1, 1, 0.35]); for (let i = 0; i < 16; i++) { const a = (i / 16) * Math.PI * 2; P(G.leaf(0.13, 0.42), toon('#ffc21a', { side: THREE.DoubleSide, emissive: '#ffb000', emissiveIntensity: 0.4 }), [Math.cos(a) * 0.46, Math.sin(a) * 0.46, 0.15], [0, 0, a - Math.PI / 2]); } break;
       case 'goldenEyes': break;
     }
   }

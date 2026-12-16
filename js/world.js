@@ -1,15 +1,16 @@
-// Le monde 1 : ciel, sol, place du moulin, échoppes, clôtures en spirale, œufs, décor.
+// Le monde 1 : ciel, sol, place du moulin, échoppes, champs en ligne derrière des murs, œufs, décor.
 import * as THREE from 'three';
-import { RING_EDGES, RINGS, EGGS, BARRIER_PRICES, PLAZA_R, SELL_POS, fmt } from './data.js';
+import { RINGS, EGGS, BARRIER_PRICES, PLAZA_R, PLAZA_HALF, PLAZA_BACK, FIELD_W, FIELD_Z, WALL_H, SELL_POS, fmt } from './data.js';
 import { G, toon, mesh, outline, textSprite, textTexture, buildEgg, glowTexture, animateSpirit } from './models.js';
 
-export const gateAngle = (n) => n * Math.PI / 3;           // anneau n (0 à 5), un sixième de tour à chaque fois
-export const dirOf = (a) => ({ x: Math.sin(a), z: Math.cos(a) });
-export function gatePos(n, extra = 0) { const d = dirOf(gateAngle(n)); const r = RING_EDGES[n] + extra; return { x: d.x * r, z: d.z * r }; }
-export function eggPos(n) {
-  const a = gateAngle(n), d = dirOf(a), t = { x: Math.cos(a), z: -Math.sin(a) };
-  const r = RING_EDGES[n] + 3.4;
-  return { x: d.x * r + t.x * 3, z: d.z * r + t.z * 3 };
+// Les portes sont toutes alignées au milieu des champs (x = 0) ; la porte n est à l'entrée du champ n.
+export function gatePos(n, extra = 0) { return { x: 0, z: FIELD_Z[n] + extra }; }
+export function eggPos(n) { return { x: 9, z: FIELD_Z[n] + 7 }; }
+// Champ où se trouve un point (-1 : espace du moulin ou hors du monde)
+export function zoneAt(x, z) {
+  if (z < FIELD_Z[0] || z >= FIELD_Z[6] || Math.abs(x) > FIELD_W / 2) return -1;
+  for (let k = 0; k < 6; k++) if (z < FIELD_Z[k + 1]) return k;
+  return -1;
 }
 export const TOOL_STALL = { x: -12.5, z: 5 };
 export const GEM_STALL = { x: 12.5, z: 5 };
@@ -69,6 +70,40 @@ function pavesTexture() {
   }
   const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(10, 10); t.colorSpace = THREE.SRGBColorSpace;
   return t;
+}
+
+// Grosses pierres taillées pour les murs des champs fermés
+function stoneTexture() {
+  const c = document.createElement('canvas'); c.width = c.height = 256;
+  const x = c.getContext('2d'); x.fillStyle = '#6f6458'; x.fillRect(0, 0, 256, 256);
+  const r = rng(17);
+  for (let row = 0; row < 4; row++) for (let col = -1; col < 4; col++) {
+    const off = row % 2 ? 32 : 0;
+    const v = 170 + Math.floor(r() * 40);
+    x.fillStyle = `rgb(${v},${v - 12},${v - 30})`;
+    x.beginPath(); x.roundRect(col * 64 + off + 3, row * 64 + 3, 58, 58, 14); x.fill();
+    x.fillStyle = 'rgba(255,255,255,0.18)';
+    x.beginPath(); x.roundRect(col * 64 + off + 9, row * 64 + 8, 30, 10, 5); x.fill();
+  }
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+// Haies qui bordent le monde : un long pavé vert et des boules de feuillage par-dessus
+function buildHedges(scene, segments) {
+  const H = 2.8, T = 1.8, mat = toon('#3f8f34');
+  const bumps = [];
+  for (const [x1, z1, x2, z2] of segments) {
+    const len = Math.hypot(x2 - x1, z2 - z1), a = Math.atan2(x2 - x1, z2 - z1);
+    const box = outline(mesh(G.box(T, H, len + T), mat, [(x1 + x2) / 2, H / 2, (z1 + z2) / 2], [0, a, 0]), 0.05);
+    scene.add(box);
+    const n = Math.max(1, Math.round(len / 2.2));
+    for (let i = 0; i <= n; i++) bumps.push([x1 + (x2 - x1) * (i / n), z1 + (z2 - z1) * (i / n)]);
+  }
+  const im = new THREE.InstancedMesh(G.sphere(1.25, 10, 8), toon('#4a9e3a'), bumps.length);
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), s = new THREE.Vector3(), r = rng(31);
+  bumps.forEach(([x, z], i) => { const k = 0.8 + r() * 0.35; p.set(x, H - 0.1, z); s.set(k, k * 0.8, k); m4.compose(p, q, s); im.setMatrixAt(i, m4); });
+  im.computeBoundingSphere(); scene.add(im);
 }
 
 function buildMill() {
@@ -172,7 +207,7 @@ function pot(color) {
 
 // ---------- construction du monde ----------
 export function buildWorld(scene) {
-  const W = { gates: [], fences: [], eggs: [], anims: [] };
+  const W = { gates: [], walls: [], eggs: [], anims: [] };
   // ciel
   const skyGeo = new THREE.SphereGeometry(600, 24, 12);
   const cols = [], pos = skyGeo.attributes.position, top = new THREE.Color('#4fa8ec'), hor = new THREE.Color('#d6f0ff');
@@ -180,15 +215,15 @@ export function buildWorld(scene) {
   skyGeo.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
   const sky = new THREE.Mesh(skyGeo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false }));
   scene.add(sky); W.sky = sky;
-  scene.fog = new THREE.Fog('#d6f0ff', 110, 330);
+  scene.fog = new THREE.Fog('#d6f0ff', 130, 360);
   scene.add(new THREE.HemisphereLight('#e6f6ff', '#7caa4a', 1.7));
   const sun = new THREE.DirectionalLight('#fff3d6', 2.3); sun.position.set(60, 100, 40); scene.add(sun);
 
-  // sol
-  const ground = mesh(G.circle(420, 64), toon('#79b94c'), [0, 0, 0], [-Math.PI / 2, 0, 0]); scene.add(ground);
+  // sol : une grande prairie, puis un rectangle de couleur par champ
+  const ground = mesh(new THREE.PlaneGeometry(1400, 1400), toon('#79b94c'), [0, 0, 180], [-Math.PI / 2, 0, 0]); scene.add(ground);
   RINGS.forEach((r, i) => {
-    const m = mesh(new THREE.RingGeometry(RING_EDGES[i], RING_EDGES[i + 1], 128, 1), toon(r.ground), [0, 0.01 + i * 0.002, 0], [-Math.PI / 2, 0, 0]);
-    scene.add(m);
+    const d = FIELD_Z[i + 1] - FIELD_Z[i];
+    scene.add(mesh(new THREE.PlaneGeometry(FIELD_W, d), toon(r.ground), [0, 0.01 + i * 0.002, FIELD_Z[i] + d / 2], [-Math.PI / 2, 0, 0]));
   });
   const plaza = mesh(new THREE.CircleGeometry(PLAZA_R, 64), new THREE.MeshToonMaterial({ map: pavesTexture(), gradientMap: toon('#fff').gradientMap }), [0, 0.03, 0], [-Math.PI / 2, 0, 0]);
   scene.add(plaza);
@@ -221,54 +256,51 @@ export function buildWorld(scene) {
     [pot('#ff6f91'), -0.45, 19], [pot('#ffd23a'), 0.45, 19], [pot('#9a7fd8'), 2.3, 18], [pot('#ff8a3c'), -2.3, 18], [bench(), Math.PI + 0.4, 17], [pot('#ffffff'), Math.PI, 20]];
   for (const [o, a, r] of deco) { o.position.set(Math.sin(a) * r, 0, Math.cos(a) * r); o.rotation.y = a + Math.PI; scene.add(o); }
 
-  // bordure de pierres de la place, avec une ouverture vers l'anneau 1
-  {
-    const n = 110, gap = 4.5 / PLAZA_R, list = [];
-    for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2; if (Math.abs(((a + Math.PI) % (Math.PI * 2)) - Math.PI) < gap) continue; list.push(a); }
-    const im = new THREE.InstancedMesh(G.sphere(0.6, 10, 8), toon('#a9a49a'), list.length);
-    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3(), r = rng(9);
-    list.forEach((a, i) => { p.set(Math.sin(a) * (PLAZA_R + 0.2), 0.15, Math.cos(a) * (PLAZA_R + 0.2)); q.setFromEuler(new THREE.Euler(0, r() * 3, 0)); s.set(1 + r() * 0.3, 0.55 + r() * 0.25, 0.9); m.compose(p, q, s); im.setMatrixAt(i, m); });
-    scene.add(im);
-  }
+  // haies autour de l'espace du moulin et le long des champs (plus de cailloux autour de la place)
+  const HW = FIELD_W / 2;
+  buildHedges(scene, [
+    [-PLAZA_HALF, PLAZA_BACK, PLAZA_HALF, PLAZA_BACK],
+    [-PLAZA_HALF, PLAZA_BACK, -PLAZA_HALF, FIELD_Z[0]],
+    [PLAZA_HALF, PLAZA_BACK, PLAZA_HALF, FIELD_Z[0]],
+    [-HW, FIELD_Z[0], -PLAZA_HALF, FIELD_Z[0]],
+    [PLAZA_HALF, FIELD_Z[0], HW, FIELD_Z[0]],
+    [-HW, FIELD_Z[0], -HW, FIELD_Z[6]],
+    [HW, FIELD_Z[0], HW, FIELD_Z[6]],
+  ]);
 
-  // portes en spirale, clôtures, œufs
+  // portes alignées, murs devant les champs fermés, œufs
+  const stoneTex = stoneTexture(); stoneTex.repeat.set((FIELD_W + 6) / 8, WALL_H / 8);
+  const wallMat = new THREE.MeshToonMaterial({ map: stoneTex, gradientMap: toon('#fff').gradientMap });
+  const capMat = toon('#b9ad9a'), woodMat = toon('#8a5230'), ironMat = toon('#4a4038');
+  const buildWall = (z, lines) => {
+    const wall = new THREE.Group(); wall.position.set(0, 0, z); scene.add(wall);
+    wall.add(outline(mesh(G.box(FIELD_W + 6, WALL_H, 1.4), wallMat, [0, WALL_H / 2, 0]), 0.06));
+    wall.add(outline(mesh(G.box(FIELD_W + 7, 0.6, 2.0), capMat, [0, WALL_H + 0.3, 0]), 0.05));
+    const n = Math.floor((FIELD_W + 6) / 4.4), crenels = new THREE.InstancedMesh(G.box(2.2, 1.6, 1.7), capMat, n);
+    const m4 = new THREE.Matrix4(), p = new THREE.Vector3(), q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1);
+    for (let i = 0; i < n; i++) { p.set(-(FIELD_W + 6) / 2 + 2.2 + i * 4.4, WALL_H + 1.4, 0); m4.compose(p, q, one); crenels.setMatrixAt(i, m4); }
+    crenels.computeBoundingSphere(); wall.add(crenels);
+    // grande porte en bois côté joueur
+    wall.add(outline(mesh(G.box(7, 8.5, 0.4), woodMat, [0, 4.25, -0.85]), 0.05));
+    for (const y of [1.6, 4.25, 6.9]) wall.add(mesh(G.box(7.1, 0.35, 0.1), ironMat, [0, y, -1.08]));
+    wall.add(mesh(G.box(0.12, 8.5, 0.1), ironMat, [0, 4.25, -1.08]));
+    for (const s of [-1, 1]) wall.add(mesh(G.torus(0.35, 0.07, 6, 14), ironMat, [0.9 * s, 3.6, -1.12]));
+    const opts = { bg: '#ffe07a', color: '#3a2816', stroke: false, size: 58, colors: ['#3a2816', '#8a3a10'] };
+    const big = textSprite(lines, 10, opts); big.position.set(0, 10.4, -1.6); wall.add(big);
+    for (const s of [-1, 1]) { const sm = textSprite(lines, 8, opts); sm.position.set(55 * s, 7, -1.6); wall.add(sm); }
+    return wall;
+  };
   RINGS.forEach((ring, n) => {
-    const a = gateAngle(n), d = dirOf(a), R = RING_EDGES[n];
-    const gate = new THREE.Group(); gate.position.set(d.x * R, 0, d.z * R); gate.rotation.y = a; scene.add(gate);
-    for (const s of [-1, 1]) gate.add(outline(mesh(G.box(0.4, 3.2, 0.4), toon('#ffffff'), [2.4 * s, 1.6, 0]), 0.05));
-    gate.add(outline(mesh(G.box(5.4, 0.45, 0.45), toon('#ffffff'), [0, 3.3, 0]), 0.05));
-    const sign = textSprite([`Anneau ${n + 1} · ${ring.crop}`], 3.6, { bg: '#fff4c2', color: '#3a2816', stroke: false, size: 60 });
-    sign.position.set(0, 4.3, 0); gate.add(sign);
-    const doors = new THREE.Group(); gate.add(doors);
-    const entry = { n, group: gate, sign, doors, priceSprite: null };
-    if (n > 0) {
-      for (const s of [-1, 1]) {
-        const door = new THREE.Group(); door.position.set(2.2 * s, 0, 0);
-        for (let k = 0; k < 4; k++) door.add(outline(mesh(G.box(0.18, 1.5, 0.12), toon('#f6f1e6'), [-s * (0.3 + k * 0.5), 0.95, 0]), 0.03));
-        for (const y of [0.55, 1.35]) door.add(outline(mesh(G.box(2.1, 0.16, 0.14), toon('#f6f1e6'), [-s * 1.05, y, 0]), 0.03));
-        doors.add(door);
-      }
-      const price = textSprite([`${fmt(BARRIER_PRICES[n])} pièces`], 3.6, { bg: '#ffe07a', color: '#3a2816', stroke: false, size: 64 });
-      price.position.set(0, 2.2, 0.4); gate.add(price); entry.priceSprite = price;
-      // clôture
-      const fence = new THREE.Group(); scene.add(fence);
-      const gapA = 2.6 / R, count = Math.floor((Math.PI * 2 * R) / 2.4);
-      const posts = [];
-      for (let i = 0; i < count; i++) { const pa = (i / count) * Math.PI * 2; let diff = Math.abs(pa - a) % (Math.PI * 2); if (diff > Math.PI) diff = Math.PI * 2 - diff; if (diff < gapA) continue; posts.push(pa); }
-      const im = new THREE.InstancedMesh(G.box(0.22, 1.5, 0.22), toon('#f6f1e6'), posts.length);
-      const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
-      posts.forEach((pa, i) => { p.set(Math.sin(pa) * R, 0.75, Math.cos(pa) * R); q.setFromEuler(new THREE.Euler(0, pa, 0)); m4.compose(p, q, one); im.setMatrixAt(i, m4); });
-      im.computeBoundingSphere(); fence.add(im);
-      const gap = (2.6 * 2) / R;
-      for (const y of [0.5, 1.15]) {
-        const outer = new THREE.Group(); outer.rotation.y = (a - Math.PI / 2) + gap / 2;
-        const rail = mesh(new THREE.TorusGeometry(R, 0.07, 4, Math.max(64, Math.floor(R * 3)), Math.PI * 2 - gap), toon('#f6f1e6'), [0, y, 0], [-Math.PI / 2, 0, 0]);
-        outer.add(rail); fence.add(outer);
-      }
-      W.fences[n] = { group: fence, sinking: -1, gone: false };
-    }
-    W.gates[n] = entry;
-    // œuf sur son socle
+    const z = FIELD_Z[n];
+    // l'arche de la porte reste en place une fois le champ ouvert
+    const gate = new THREE.Group(); gate.position.set(0, 0, z); scene.add(gate);
+    for (const s of [-1, 1]) gate.add(outline(mesh(G.box(0.5, 4.4, 0.5), toon('#ffffff'), [3.3 * s, 2.2, 0]), 0.05));
+    gate.add(outline(mesh(G.box(7.4, 0.5, 0.55), toon('#ffffff'), [0, 4.5, 0]), 0.05));
+    const sign = textSprite([`Champ ${n + 1} · ${ring.crop}`], 4.6, { bg: '#fff4c2', color: '#3a2816', stroke: false, size: 60 });
+    sign.position.set(0, 5.6, 0); gate.add(sign);
+    W.gates[n] = { n, group: gate, sign };
+    if (n > 0) W.walls[n] = { group: buildWall(z, [`Champ ${n + 1} · ${ring.crop}`, `${fmt(BARRIER_PRICES[n])} pièces`]), sinking: -1, gone: false };
+    // œuf sur son socle, juste après l'entrée du champ
     const ep = eggPos(n);
     const socle = new THREE.Group(); socle.position.set(ep.x, 0, ep.z); scene.add(socle);
     socle.add(outline(mesh(G.cyl(0.9, 1.05, 0.6, 16), toon('#b9b2a6'), [0, 0.3, 0]), 0.05));
@@ -281,17 +313,28 @@ export function buildWorld(scene) {
     W.eggs[n] = { group: socle, egg, pos: ep };
     W.anims.push((t) => { egg.rotation.y = t * 0.6; egg.position.y = 1.35 + Math.sin(t * 2 + n) * 0.12; });
   });
+  // le bout du monde 1
+  buildWall(FIELD_Z[6], ['Monde 2', 'bientôt']);
 
-  // arbres et buissons au-delà des champs
+  // arbres et buissons tout autour, au-delà des haies
   {
-    const r = rng(21), N = 260;
+    const r = rng(21), N = 420, HW = FIELD_W / 2;
+    // zones où planter : les côtés des champs, les côtés et le fond de l'espace du moulin, le bout du monde
+    const areas = [
+      [-HW - 45, -HW - 6, FIELD_Z[0] - 10, FIELD_Z[6] + 30, 3], [HW + 6, HW + 45, FIELD_Z[0] - 10, FIELD_Z[6] + 30, 3],
+      [-HW - 45, -PLAZA_HALF - 5, PLAZA_BACK - 40, FIELD_Z[0] - 6, 1.4], [PLAZA_HALF + 5, HW + 45, PLAZA_BACK - 40, FIELD_Z[0] - 6, 1.4],
+      [-PLAZA_HALF - 5, PLAZA_HALF + 5, PLAZA_BACK - 40, PLAZA_BACK - 6, 0.6], [-HW - 45, HW + 45, FIELD_Z[6] + 8, FIELD_Z[6] + 45, 1.2],
+    ];
+    const tot = areas.reduce((a, b) => a + b[4], 0);
     const trunks = new THREE.InstancedMesh(G.cyl(0.35, 0.5, 3, 6), toon('#8a5a32'), N);
     const crowns = new THREE.InstancedMesh(G.ico(2.4, 1), toon('#4f9e34'), N);
     crowns.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(N * 3), 3);
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), s = new THREE.Vector3(), c = new THREE.Color();
     for (let i = 0; i < N; i++) {
-      const a = (i / N) * Math.PI * 2 + r() * 0.02, rad = 188 + r() * 40, sc = 0.8 + r() * 0.9;
-      p.set(Math.sin(a) * rad, 1.5 * sc, Math.cos(a) * rad); s.set(sc, sc, sc); q.identity(); m4.compose(p, q, s); trunks.setMatrixAt(i, m4);
+      let w = r() * tot, A = areas[0];
+      for (const ar of areas) { if (w < ar[4]) { A = ar; break; } w -= ar[4]; }
+      const x = A[0] + r() * (A[1] - A[0]), z = A[2] + r() * (A[3] - A[2]), sc = 0.8 + r() * 0.9;
+      p.set(x, 1.5 * sc, z); s.set(sc, sc, sc); q.identity(); m4.compose(p, q, s); trunks.setMatrixAt(i, m4);
       p.y = 4.6 * sc; s.set(sc, sc * (0.9 + r() * 0.3), sc); m4.compose(p, q, s); crowns.setMatrixAt(i, m4);
       c.set(['#4f9e34', '#5fb040', '#3f8a2c', '#6cbf4a'][i % 4]); crowns.setColorAt(i, c);
     }
@@ -302,11 +345,10 @@ export function buildWorld(scene) {
   W.clouds = [];
   {
     const r = rng(5), mat = new THREE.MeshToonMaterial({ color: '#ffffff', gradientMap: toon('#fff').gradientMap, emissive: '#ffffff', emissiveIntensity: 0.35, fog: false });
-    for (let i = 0; i < 14; i++) {
+    for (let i = 0; i < 20; i++) {
       const cl = new THREE.Group();
       for (let k = 0; k < 5; k++) cl.add(mesh(G.sphere(1, 12, 8), mat, [k * 4 - 8 + r() * 2, r() * 2, r() * 3], null, 4 + r() * 3));
-      const a = r() * Math.PI * 2, rad = 80 + r() * 260;
-      cl.position.set(Math.sin(a) * rad, 70 + r() * 40, Math.cos(a) * rad);
+      cl.position.set(-360 + r() * 720, 70 + r() * 40, -120 + r() * 600);
       scene.add(cl); W.clouds.push(cl);
     }
   }
@@ -325,18 +367,17 @@ export function buildWorld(scene) {
 
   W.particles = new Particles(scene);
   W.update = (dt, t) => {
-    mill.wings.rotation.z -= dt * 0.35;
     for (const f of W.anims) f(t);
     W.sellRing.material.opacity = 0.6 + Math.sin(t * 3) * 0.25;
     for (const cl of W.clouds) { cl.position.x += dt * 1.2; if (cl.position.x > 360) cl.position.x = -360; }
-    for (const n in W.fences) {
-      const f = W.fences[n];
-      if (f.sinking >= 0 && !f.gone) {
-        f.sinking += dt;
-        const k = Math.min(1, f.sinking / 1.6);
-        f.group.position.y = -1.7 * k * k;
-        const doors = W.gates[n].doors; doors.position.y = -1.9 * k * k;
-        if (k >= 1) { f.gone = true; f.group.visible = false; doors.visible = false; }
+    for (const n in W.walls) {
+      const w = W.walls[n];
+      if (w.sinking >= 0 && !w.gone) {
+        w.sinking += dt;
+        const k = Math.min(1, w.sinking / 2.2);
+        w.group.position.y = -(WALL_H + 2.5) * k * k;
+        w.group.position.x = Math.sin(t * 40) * 0.12 * (1 - k);
+        if (k >= 1) { w.gone = true; w.group.visible = false; }
       }
     }
     if (W.beacon.visible) W.beacon.children[1].scale.setScalar(1 + Math.sin(t * 4) * 0.15);
@@ -345,11 +386,12 @@ export function buildWorld(scene) {
   return W;
 }
 
-// Ouvre visuellement l'anneau n (clôture déjà enfoncée si instant).
+// Ouvre visuellement le champ n : le mur s'enfonce dans le sol (tout de suite si instant) et l'œuf apparaît.
 export function openRing(W, n, instant) {
-  const f = W.fences[n]; if (!f) return;
-  const gate = W.gates[n];
-  if (gate.priceSprite) gate.priceSprite.visible = false;
-  if (instant) { f.gone = true; f.group.visible = false; gate.doors.visible = false; }
-  else f.sinking = 0;
+  if (W.eggs[n]) W.eggs[n].group.visible = true;
+  const w = W.walls[n]; if (!w) return;
+  if (instant) { w.gone = true; w.group.visible = false; }
+  else w.sinking = 0;
 }
+// Cache les œufs des champs encore fermés (au chargement)
+export function hideLocked(W, rings) { W.eggs.forEach((e, n) => { e.group.visible = n < rings; }); }

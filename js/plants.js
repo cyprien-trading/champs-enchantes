@@ -1,11 +1,12 @@
-// Les champs : environ 44 000 touffes, coupe, chaume, fleurs rares, repousse, barres de vie.
+// Les champs : des touffes sur six grands rectangles en ligne, coupe, chaume, fleurs rares, repousse, barres de vie.
 import * as THREE from 'three';
-import { RING_EDGES, RINGS, TUFT_SPACING, CUT_RADIUS, FLOWER_CHANCES } from './data.js';
+import { RINGS, TUFT_SPACING, CUT_RADIUS, FLOWER_CHANCES, FIELD_W, FIELD_Z } from './data.js';
 import { cropGeometry, flowerGeometry, vtoon, CROP_HEIGHT } from './models.js';
 import { eggPos, gatePos } from './world.js';
 
-const SECTORS = 16;
-const WORLD_R = RING_EDGES[6];
+const TILE = 30;                       // les champs sont découpés en carrés de 30 m (un paquet de touffes chacun)
+const X0 = -FIELD_W / 2, Z0 = FIELD_Z[0];
+const MARGIN = 1.3;                    // pas de touffes contre les haies et les murs
 const CROP_COLORS = ['#6fcf4a', '#f2c94c', '#4cbb56', '#9a7fd8', '#b5d24e', '#ffc21a'];
 
 function rng(seed) { let s = seed >>> 0; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
@@ -13,27 +14,29 @@ function rng(seed) { let s = seed >>> 0; return () => { s = (s * 1664525 + 10139
 export class Fields {
   constructor(scene) {
     this.scene = scene;
-    const nx = Math.ceil((WORLD_R * 2) / TUFT_SPACING);
-    this.nx = nx;
-    this.grid = new Int32Array(nx * nx).fill(-1);
+    const nx = Math.ceil(FIELD_W / TUFT_SPACING), nz = Math.ceil((FIELD_Z[6] - FIELD_Z[0]) / TUFT_SPACING);
+    this.nx = nx; this.nz = nz;
+    this.grid = new Int32Array(nx * nz).fill(-1);
     const r = rng(42);
     const tmp = [];
     const clear = [];
-    for (let i = 0; i < 6; i++) { clear.push([eggPos(i), 2.6]); clear.push([gatePos(i, 1.5), 2.8]); }
-    for (let iz = 0; iz < nx; iz++) for (let ix = 0; ix < nx; ix++) {
-      const x = -WORLD_R + (ix + 0.5) * TUFT_SPACING + (r() - 0.5) * 0.7;
-      const z = -WORLD_R + (iz + 0.5) * TUFT_SPACING + (r() - 0.5) * 0.7;
-      const d = Math.hypot(x, z);
+    for (let i = 0; i < 6; i++) { clear.push([eggPos(i), 2.6]); clear.push([gatePos(i, 2), 3.2]); }
+    const tilesX = Math.ceil(FIELD_W / TILE);
+    for (let iz = 0; iz < nz; iz++) for (let ix = 0; ix < nx; ix++) {
+      const x = X0 + (ix + 0.5) * TUFT_SPACING + (r() - 0.5) * 0.7;
+      const z = Z0 + (iz + 0.5) * TUFT_SPACING + (r() - 0.5) * 0.7;
+      if (Math.abs(x) > FIELD_W / 2 - MARGIN) continue;
       let ring = -1;
-      for (let k = 0; k < 6; k++) if (d > RING_EDGES[k] + 0.8 && d < RING_EDGES[k + 1] - 0.8) { ring = k; break; }
+      for (let k = 0; k < 6; k++) if (z > FIELD_Z[k] + MARGIN && z < FIELD_Z[k + 1] - MARGIN) { ring = k; break; }
       if (ring < 0) continue;
       let blocked = false;
       for (const [p, rad] of clear) if ((x - p.x) ** 2 + (z - p.z) ** 2 < rad * rad) { blocked = true; break; }
       if (blocked) continue;
-      const ang = Math.atan2(x, z);
-      const sector = Math.min(SECTORS - 1, Math.floor(((ang + Math.PI) / (Math.PI * 2)) * SECTORS));
+      const tx = Math.min(tilesX - 1, Math.floor((x - X0) / TILE)), tz = Math.floor((z - FIELD_Z[ring]) / TILE);
+      const sector = tz * tilesX + tx;
       tmp.push({ x, z, ring, sector, cell: ix + iz * nx, rot: r() * Math.PI * 2, s: 0.85 + r() * 0.35 });
     }
+    const SECTORS = tilesX * Math.ceil((FIELD_Z[1] - FIELD_Z[0]) / TILE);
     const N = tmp.length; this.N = N;
     this.px = new Float32Array(N); this.pz = new Float32Array(N); this.ring = new Uint8Array(N);
     this.meshIdx = new Uint16Array(N); this.inst = new Int32Array(N);
@@ -41,7 +44,7 @@ export class Fields {
     this.hp = new Float32Array(N); this.kind = new Uint8Array(N); this.cut = new Uint8Array(N);
     this.flowerInst = new Int32Array(N).fill(-1);
     this.ringCount = [0, 0, 0, 0, 0, 0];
-    // une InstancedMesh par anneau et par secteur
+    // une InstancedMesh par champ et par carré
     const counts = {};
     tmp.forEach(p => { const k = p.ring * SECTORS + p.sector; counts[k] = (counts[k] || 0) + 1; });
     this.meshes = [];
@@ -65,7 +68,7 @@ export class Fields {
     this._m = new THREE.Matrix4(); this._q = new THREE.Quaternion(); this._p = new THREE.Vector3(); this._s = new THREE.Vector3(); this._e = new THREE.Euler();
     for (let i = 0; i < N; i++) this.writeCrop(i, 1, false);
     for (const im of this.meshes) { im.instanceMatrix.needsUpdate = true; im.computeBoundingSphere(); }
-    // fleurs rares : une InstancedMesh par anneau et par fleur
+    // fleurs rares : une InstancedMesh par champ et par fleur
     this.flowerMeshes = RINGS.map((ring, i) => ring.flowers.map((key, slot) => {
       const cap = Math.ceil(this.ringCount[i] * FLOWER_CHANCES[slot] * 2.2) + 12;
       const im = new THREE.InstancedMesh(flowerGeometry(key, CROP_HEIGHT[i] + 0.25), mat, cap);
@@ -141,11 +144,11 @@ export class Fields {
   // Un coup d'outil sur toutes les plantes de la zone. Renvoie les plantes coupées.
   hit(cx, cz, force, space, ringsUnlocked) {
     const res = { touched: 0, cut: [] };
-    const nx = this.nx, ix0 = Math.floor((cx + WORLD_R) / TUFT_SPACING), iz0 = Math.floor((cz + WORLD_R) / TUFT_SPACING);
+    const nx = this.nx, nz = this.nz, ix0 = Math.floor((cx - X0) / TUFT_SPACING), iz0 = Math.floor((cz - Z0) / TUFT_SPACING);
     const R2 = (CUT_RADIUS + 0.35) ** 2;
     const list = [];
     for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) {
-      const ix = ix0 + dx, iz = iz0 + dz; if (ix < 0 || iz < 0 || ix >= nx || iz >= nx) continue;
+      const ix = ix0 + dx, iz = iz0 + dz; if (ix < 0 || iz < 0 || ix >= nx || iz >= nz) continue;
       const i = this.grid[ix + iz * nx]; if (i < 0 || this.cut[i]) continue;
       if (this.ring[i] >= ringsUnlocked) continue;
       const d2 = (this.px[i] - cx) ** 2 + (this.pz[i] - cz) ** 2;
@@ -169,10 +172,10 @@ export class Fields {
 
   // Les plantes encore debout dans la zone (pour savoir si l'outil travaille)
   anyInZone(cx, cz, ringsUnlocked) {
-    const nx = this.nx, ix0 = Math.floor((cx + WORLD_R) / TUFT_SPACING), iz0 = Math.floor((cz + WORLD_R) / TUFT_SPACING);
+    const nx = this.nx, nz = this.nz, ix0 = Math.floor((cx - X0) / TUFT_SPACING), iz0 = Math.floor((cz - Z0) / TUFT_SPACING);
     const R2 = (CUT_RADIUS + 0.35) ** 2;
     for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) {
-      const ix = ix0 + dx, iz = iz0 + dz; if (ix < 0 || iz < 0 || ix >= nx || iz >= nx) continue;
+      const ix = ix0 + dx, iz = iz0 + dz; if (ix < 0 || iz < 0 || ix >= nx || iz >= nz) continue;
       const i = this.grid[ix + iz * nx]; if (i < 0 || this.cut[i] || this.ring[i] >= ringsUnlocked) continue;
       if ((this.px[i] - cx) ** 2 + (this.pz[i] - cz) ** 2 < R2) return true;
     }
@@ -193,7 +196,7 @@ export class Fields {
     }
   }
 
-  update(dt, camera, px, pz) {
+  update(dt, camera, px, pz, rings) {
     // repousse animée
     if (this.growing.length) {
       this.growT += dt;
@@ -207,12 +210,13 @@ export class Fields {
       }
       if (k >= 1) { this.growing = []; this.growFlowers = false; }
     }
-    // secteurs trop loin : cachés
+    // carrés trop loin, et champs encore fermés derrière leur mur : cachés
     const cp = camera.position;
     for (const im of this.meshes) {
       const s = im.boundingSphere; if (!s) continue;
-      im.visible = Math.hypot(s.center.x - cp.x, s.center.z - cp.z) - s.radius < 300;
+      im.visible = im.userData.ring < rings && Math.hypot(s.center.x - cp.x, s.center.z - cp.z) - s.radius < 300;
     }
+    this.flowerMeshes.forEach((arr, ring) => arr.forEach(im => { im.visible = ring < rings; }));
     // barres de vie des plantes entamées proches
     let n = 0;
     if (this.damaged.size) {

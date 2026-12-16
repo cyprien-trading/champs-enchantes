@@ -146,10 +146,20 @@ export class UI {
         h('button', { class: 'btn', disabled: s.money < e.price, onclick: () => this.g.openEgg(n, 1) }, `Ouvrir 1 · ${fmt(e.price)}`));
       if (multi > 1) row.append(h('button', { class: 'btn blue', disabled: s.money < e.price * multi, onclick: () => this.g.openEgg(n, multi) }, `Ouvrir ${multi} · ${fmt(e.price * multi)}`));
       if (s.up.auto) row.append(h('button', { class: 'btn gold', disabled: s.money < e.price, onclick: () => this.g.startAuto(n) }, 'Auto'));
-      c.append(h('div', { class: 'title' }, e.name), row);
+      // ce que l'œuf peut donner : chaque esprit, sa rareté, sa chance en %, et en fraction à partir de 1/101
+      const odds = eggOdds(n), list = h('div', { class: 'odds' });
+      for (const { def, p } of odds) {
+        const known = !!s.discovered[def.id];
+        list.append(h('div', { class: 'odd' + (known ? '' : ' unknown') },
+          h('img', { src: spiritThumb(def, false) }),
+          h('div', { class: 'rr r' + def.r }, RARITIES[def.r].name),
+          h('div', { class: 'p' }, pctChance(p)),
+          p <= 1 / 101 ? h('div', { class: 'f' }, '1/' + fmt(Math.round(1 / p))) : null));
+      }
+      c.append(h('div', { class: 'title' }, `${e.name} · ${odds.length} esprits possibles`), list, row);
     } else if (kind === 'barrier') {
       const n = data.n, price = data.price;
-      c.append(h('div', { class: 'title' }, `Anneau ${n + 1} · ${RINGS[n].crop}`),
+      c.append(h('div', { class: 'title' }, `Champ ${n + 1} · ${RINGS[n].crop}`),
         h('button', { class: 'btn gold', disabled: s.money < price, onclick: () => this.g.payBarrier(n) }, s.money < price ? `Il manque ${fmt(price - s.money)} pièces` : `Ouvrir pour ${fmt(price)} pièces`));
     } else if (kind === 'stall') {
       c.append(h('button', { class: 'btn blue', onclick: () => (data.which === 'tools' ? this.openShop() : this.openGemShop()) }, data.which === 'tools' ? 'Outils et sacs' : 'Boutique à gemmes'));
@@ -232,7 +242,7 @@ export class UI {
       list.append(h('button', { class: 'btn gold', onclick: () => { this.closePanel(); this.g.teleport(-1); } }, '🏠 Moulin'));
       for (let n = 0; n < 6; n++) {
         const open = n < s.rings;
-        list.append(h('button', { class: 'btn ' + (open ? '' : 'grey'), disabled: !open, onclick: () => { this.closePanel(); this.g.teleport(n); } }, `${open ? '' : '🔒 '}Anneau ${n + 1} · ${RINGS[n].crop}`));
+        list.append(h('button', { class: 'btn ' + (open ? '' : 'grey'), disabled: !open, onclick: () => { this.closePanel(); this.g.teleport(n); } }, `${open ? '' : '🔒 '}Champ ${n + 1} · ${RINGS[n].crop}`));
       }
       b.append(list);
     });
@@ -318,7 +328,7 @@ export class UI {
       b.append(h('div', { class: 'name' }, `Trouvés : ${found} / ${SPIRITS.length}`),
         h('p', { class: 'tiny' }, 'Coche « Relâcher » pour qu\'un esprit déjà trouvé soit relâché dès sa sortie de l\'œuf.'));
       EGGS.forEach((e, n) => {
-        b.append(h('div', { class: 'egg-title' }, `${e.name} · anneau ${n + 1}`));
+        b.append(h('div', { class: 'egg-title' }, `${e.name} · champ ${n + 1}`));
         const grid = h('div', { class: 'grid' });
         for (const { def, p } of eggOdds(n)) {
           const known = !!s.discovered[def.id];

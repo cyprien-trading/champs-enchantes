@@ -10,10 +10,14 @@ export const RARITIES = [
 ];
 export const SHINY_MULT = 3;
 
-// Dimensions (mètres)
-export const PLAZA_R = 24;
-export const RING_EDGES = [24, 40, 60, 84, 112, 144, 180];
-export const WALK_SPEED = 5;
+// Dimensions (mètres). Les six champs se suivent en ligne droite depuis le moulin (vers +z).
+export const PLAZA_R = 24;                 // rayon de la place pavée autour du moulin
+export const PLAZA_HALF = 32;              // demi-largeur de l'espace du moulin
+export const PLAZA_BACK = -32;             // fond de l'espace du moulin, derrière le moulin
+export const FIELD_W = 180;                // largeur de chaque champ (5 fois l'ancien anneau le plus large)
+export const FIELD_Z = [26, 86, 146, 206, 266, 326, 386]; // début de chaque champ, puis fin du dernier
+export const WALL_H = 12;                  // hauteur des murs qui cachent les champs fermés
+export const WALK_SPEED = 6;
 export const CUT_RADIUS = 1.25;      // zone de coupe de 2,5 m de diamètre
 export const CUT_AHEAD = 1.6;        // centre de la zone, devant le personnage
 export const HITS_PER_SECOND = 4;
@@ -41,7 +45,7 @@ export const FLOWERS = {
 export const FLOWER_CHANCES = [1 / 20, 1 / 50, 1 / 100];
 export const FLOWER_MULTS = [10, 25, 50];
 
-// Anneaux et cultures
+// Champs et cultures
 export const RINGS = [
   { crop: 'Herbe', cropKey: 'herbe', value: 1, hp: 1, ground: '#7cc456', flowers: ['paquerette', 'pissenlit', 'boutondor'], egg: 'Œuf d\'herbe' },
   { crop: 'Blé', cropKey: 'ble', value: 5, hp: 5, ground: '#b8b45a', flowers: ['boutondor', 'coquelicot', 'bleuet'], egg: 'Œuf de blé' },
@@ -54,7 +58,7 @@ export const BARRIER_PRICES = [0, 6000, 75000, 1e6, 11e6, 250e6];
 
 export const TOOLS = [
   { key: 'ciseaux', name: 'Ciseaux de jardin', force: 1, money: 1, price: 0 },
-  { key: 'faucille', name: 'Faucille', force: 3, money: 1.25, price: 4000 },
+  { key: 'faucille', name: 'Faucille', force: 3, money: 1.25, price: 400 },
   { key: 'serpe', name: 'Serpe', force: 8, money: 1.5, price: 45000 },
   { key: 'faux', name: 'Faux', force: 20, money: 2, price: 400000 },
   { key: 'tondeuse', name: 'Tondeuse à main', force: 50, money: 2.5, price: 800000 },
@@ -65,7 +69,7 @@ export const TOOLS = [
 
 export const BAGS = [
   { key: 'poche', name: 'Poche', cap: 10, price: 0 },
-  { key: 'sacoche', name: 'Sacoche', cap: 25, price: 1500 },
+  { key: 'sacoche', name: 'Sacoche', cap: 25, price: 150 },
   { key: 'panier', name: 'Panier', cap: 50, price: 30000 },
   { key: 'toile', name: 'Sac de toile', cap: 100, price: 55000 },
   { key: 'hotte', name: 'Hotte', cap: 200, price: 600000 },
@@ -176,7 +180,7 @@ export const QUESTS = [
   { key: 'cut', name: 'Couper des cultures', tiers: [100, 10000, 1e6, 1e8] },
   { key: 'flowers', name: 'Récolter des fleurs rares', tiers: [10, 100, 1000, 10000, 100000] },
   { key: 'money', name: "Gagner de l'argent (au total)", tiers: [1e3, 1e6, 1e9, 1e12, 1e15, 1e18] },
-  { key: 'rings', name: 'Débloquer des anneaux', tiers: [3, 6, 12, 24, 48] },
+  { key: 'rings', name: 'Débloquer des champs', tiers: [3, 6, 12, 24, 48] },
   { key: 'shinies', name: 'Obtenir des esprits brillants', tiers: [1, 10, 100, 1000] },
   { key: 'secrets', name: 'Trouver des esprits secrets', tiers: [1, 5, 10, 25] },
 ];

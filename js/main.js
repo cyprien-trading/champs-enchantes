@@ -1,9 +1,9 @@
 // Les Champs enchantés : boucle de jeu et règles.
 import * as THREE from 'three';
-import { RINGS, RING_EDGES, TOOLS, BAGS, EGGS, BARRIER_PRICES, FLOWER_MULTS, FLOWERS, GEM_SHOP, MULTI_COUNTS, QUESTS, DAILY, SPIRIT_BY_ID,
-  WALK_SPEED, CUT_AHEAD, HITS_PER_SECOND, SELL_POS, SELL_R, PLAZA_R, spiritBonus, eggOdds, questReward, fmt } from './data.js';
+import { RINGS, TOOLS, BAGS, EGGS, BARRIER_PRICES, FLOWER_MULTS, FLOWERS, GEM_SHOP, MULTI_COUNTS, QUESTS, DAILY, SPIRIT_BY_ID,
+  WALK_SPEED, CUT_AHEAD, HITS_PER_SECOND, SELL_POS, SELL_R, FIELD_W, FIELD_Z, PLAZA_HALF, PLAZA_BACK, WALL_H, spiritBonus, eggOdds, questReward, fmt } from './data.js';
 import { loadState, saveState, clearSave, exportCode, importCode, todayStr, yesterdayStr } from './save.js';
-import { buildWorld, openRing, gatePos, eggPos, gateAngle, dirOf, TOOL_STALL, GEM_STALL } from './world.js';
+import { buildWorld, openRing, hideLocked, gatePos, eggPos, zoneAt, TOOL_STALL, GEM_STALL } from './world.js';
 import { Fields } from './plants.js';
 import { buildPlayer, buildTool, buildBag, buildSpirit, animateSpirit, CROP_HEIGHT } from './models.js';
 import { Controls } from './controls.js';
@@ -121,10 +121,10 @@ game.payBarrier = (n) => {
   if (n !== state.rings || state.money < price) return;
   state.money -= price; state.rings++; state.stats.rings++;
   openRing(W, n, false); sound.play('barrier');
-  const a = gateAngle(n), R = RING_EDGES[n];
-  for (let k = 0; k < 40; k++) { const b = a + (Math.random() - 0.5) * 0.5; W.particles.emit(Math.sin(b) * R, 0.6, Math.cos(b) * R, Math.random() < 0.5 ? '#fff6a0' : '#ffffff', 2, 1, 3, 2, 1.2); }
-  ui.toast(`Anneau ${n + 1} ouvert : ${RINGS[n].crop} !`);
-  if (state.rings >= 6) setTimeout(() => ui.toast('Bravo ! Les six anneaux sont ouverts. Le monde 2 arrive bientôt.'), 1500);
+  // poussière le long du mur qui s'enfonce, surtout près du joueur
+  for (let k = 0; k < 70; k++) { const x = k < 40 ? player.x + (Math.random() - 0.5) * 30 : (Math.random() - 0.5) * FIELD_W; W.particles.emit(x, 0.6, FIELD_Z[n] - 1, Math.random() < 0.5 ? '#e8dcc0' : '#ffffff', 2, 1.5, 3, 2, 1.4); }
+  ui.toast(`Champ ${n + 1} ouvert : ${RINGS[n].crop} !`);
+  if (state.rings >= 6) setTimeout(() => ui.toast('Bravo ! Les six champs sont ouverts. Le monde 2 arrive bientôt.'), 1500);
   checkQuests(); ui.refreshContext(); game.save();
 };
 game.equip = (uid) => { if (state.equipped.length >= slots() || state.equipped.includes(uid)) return; state.equipped.push(uid); rebuildFollowers(); game.save(); };
@@ -206,9 +206,8 @@ game.teleport = (n) => {
   setTimeout(() => {
     if (n < 0) { player.x = SELL_POS.x; player.z = SELL_POS.z + 2; player.face = Math.PI; cam.yaw = 0; }
     else {
-      // on arrive juste derrière la porte, la caméra un peu de biais pour ne pas être cachée par l'enseigne
-      const a = gateAngle(n), d = dirOf(a), r = RING_EDGES[n] + 4.5;
-      player.x = d.x * r; player.z = d.z * r; player.face = a; cam.yaw = a + Math.PI + 0.7; cam.pitch = 0.55;
+      // on arrive dans le champ, assez loin de la porte pour que l'arche ne cache pas la vue
+      player.x = 0; player.z = FIELD_Z[n] + 12; player.face = 0; cam.yaw = Math.PI; cam.pitch = 0.55;
     }
     cam.tx = player.x; cam.tz = player.z;
   }, 120);
@@ -265,21 +264,20 @@ function collide(x, z) {
       x = s.x + lx * c + lz * sn; z = s.z - lx * sn + lz * c;
     }
   }
-  // bordure de pierres de la place
-  d = Math.hypot(x, z);
-  const ang = Math.atan2(x, z);
-  if (d > PLAZA_R - 0.7 && d < PLAZA_R + 1.0 && Math.abs(ang) > 4.2 / PLAZA_R) {
-    const k = (d < PLAZA_R + 0.15 ? PLAZA_R - 0.7 : PLAZA_R + 1.0) / d; x *= k; z *= k;
+  // haies du monde : l'espace du moulin, puis les champs, et le mur du premier champ fermé
+  const HW = FIELD_W / 2 - 1.3, PH = PLAZA_HALF - 1.3, front = FIELD_Z[0] + 1.3;
+  const zMax = (state.rings < 6 ? FIELD_Z[state.rings] : FIELD_Z[6]) - 1.3;
+  x = Math.max(-HW, Math.min(HW, x));
+  z = Math.max(PLAZA_BACK + 1.3, Math.min(zMax, z));
+  if (z < front && Math.abs(x) > PH) {
+    // dans un coin hors du monde : on ressort par le côté le plus proche
+    if (front - z < Math.abs(x) - PH) z = front; else x = Math.sign(x) * PH;
   }
-  // clôture du premier anneau fermé, et bord du monde
-  d = Math.hypot(x, z);
-  const lim = state.rings < 6 ? RING_EDGES[state.rings] - 0.6 : RING_EDGES[6] - 0.6;
-  if (d > lim) { const k = lim / d; x *= k; z *= k; }
   return [x, z];
 }
 
 // ---------- tutoriel ----------
-const ring1Point = { x: 0, z: 31 };
+const ring1Point = { x: 0, z: FIELD_Z[0] + 9 };
 const stallFront = (s) => ({ x: s.x + Math.sin(s.rot) * 3, z: s.z + Math.cos(s.rot) * 3 });
 function tutorial() {
   const t = state.tuto;
@@ -290,7 +288,7 @@ function tutorial() {
   let text = null, target = null;
   const full = state.bagCount >= bagCap();
   switch (t.step) {
-    case 0: if (full) { t.step = 1; break; } text = "Va dans l'herbe de l'anneau 1 et fauche jusqu'à remplir ta poche"; target = ring1Point; break;
+    case 0: if (full) { t.step = 1; break; } text = "Va dans l'herbe du champ 1 et fauche jusqu'à remplir ta poche"; target = ring1Point; break;
     case 1: text = 'Retourne au moulin et touche Vendre'; target = SELL_POS; break;
     case 2:
       if (state.stats.eggs > 0) { t.step = 3; break; }
@@ -299,7 +297,7 @@ function tutorial() {
       break;
     case 3: if (state.equipped.length > 0) { t.step = 4; ui.pulseSpirits(false); break; } text = 'Ouvre le panneau Esprits et touche « Meilleurs »'; ui.pulseSpirits(true); break;
     case 4: if (state.bag >= 1) { t.step = 5; break; } if (state.money >= BAGS[1].price) { text = 'Achète la sacoche chez le marchand-taupe'; target = stallFront(STALLS[0]); } break;
-    case 5: if (state.rings >= 2) { t.done = true; ui.toast('Tutoriel terminé. À toi de jouer !'); game.save(); break; } if (state.money >= BARRIER_PRICES[1]) { text = "Ouvre l'anneau 2 (6 000 pièces)"; target = gatePos(1); } break;
+    case 5: if (state.rings >= 2) { t.done = true; ui.toast('Tutoriel terminé. À toi de jouer !'); game.save(); break; } if (state.money >= BARRIER_PRICES[1]) { text = `Ouvre le champ 2 (${fmt(BARRIER_PRICES[1])} pièces)`; target = gatePos(1, -2); } break;
   }
   ui.setBanner(text);
   if (target) {
@@ -318,7 +316,9 @@ function context() {
   ui.showSell(nearSell && state.bagCount > 0 && !ui.panelOpen);
   let kind = null, data = null;
   for (let n = 0; n < state.rings; n++) { const e = eggPos(n); if (Math.hypot(player.x - e.x, player.z - e.z) < 3.4) { kind = 'egg'; data = { n }; } }
-  if (!kind && state.rings < 6) { const g = gatePos(state.rings); if (Math.hypot(player.x - g.x, player.z - g.z) < 5) { kind = 'barrier'; data = { n: state.rings, price: BARRIER_PRICES[state.rings] }; } }
+  // n'importe où le long du mur du prochain champ, ou du bout du monde
+  if (!kind && state.rings < 6 && player.z > FIELD_Z[state.rings] - 5) { kind = 'barrier'; data = { n: state.rings, price: BARRIER_PRICES[state.rings] }; }
+  if (!kind && state.rings >= 6 && player.z > FIELD_Z[6] - 5) { kind = 'world2'; data = {}; }
   let inStall = null;
   STALLS.forEach((s, i) => { const f = stallFront(s); if (Math.hypot(player.x - f.x, player.z - f.z) < 3) inStall = i; });
   if (inStall !== null) { kind = 'stall'; data = { which: inStall === 0 ? 'tools' : 'gems' }; }
@@ -366,7 +366,6 @@ function animatePlayer(dt) {
   P.legL.rotation.x = seated ? -1.4 : swing * 0.7;
   P.legR.rotation.x = seated ? -1.4 : -swing * 0.7;
   P.body.position.y = seated ? 0.62 : Math.abs(Math.sin(player.walkT)) * 0.06 * (player.moving ? 1 : 0);
-  P.shadow.visible = !seated;
   // bras selon l'outil
   let aL = swing * 0.5, aR = -swing * 0.5;
   if (ti.hold === 'two') { aL = -1.05; aR = -1.05; }
@@ -464,16 +463,16 @@ function updateCamera(dt) {
   cam.ty += (ty - cam.ty) * k;
   let dist = cam.dist;
   const ox = Math.sin(cam.yaw) * Math.cos(cam.pitch), oy = Math.sin(cam.pitch), oz = Math.cos(cam.yaw) * Math.cos(cam.pitch);
-  // ne pas entrer dans le moulin
+  // ne pas entrer dans le moulin, ni passer derrière le mur d'un champ fermé
+  const wallZ = (state.rings < 6 ? FIELD_Z[state.rings] : FIELD_Z[6]) - 1.2;
   for (let s = 0.5; s <= cam.dist; s += 0.5) {
     const x = cam.tx + ox * s, y = cam.ty + oy * s, z = cam.tz + oz * s;
-    if (Math.hypot(x, z) < 5.6 && y < 16) { dist = Math.max(2.5, s - 0.5); break; }
+    if ((Math.hypot(x, z) < 5.6 && y < 16) || (z > wallZ && y < WALL_H + 2.5)) { dist = Math.max(2.5, s - 0.5); break; }
   }
   camera.position.set(cam.tx + ox * dist, cam.ty + oy * dist, cam.tz + oz * dist);
   camera.lookAt(cam.tx, cam.ty, cam.tz);
 }
 
-function ringAt(x, z) { const d = Math.hypot(x, z); for (let k = 0; k < 6; k++) if (d >= RING_EDGES[k] && d < RING_EDGES[k + 1]) return k; return -1; }
 
 let lastHud = 0;
 function frame() {
@@ -486,10 +485,10 @@ function frame() {
   updateCamera(dt);
   W.update(dt, time);
   W.sky.position.copy(camera.position);
-  fields.update(dt, camera, player.x, player.z);
+  fields.update(dt, camera, player.x, player.z, state.rings);
   opener.update(dt, time);
   if (playing) { context(); tutorial(); }
-  sound.ambience(dt, ringAt(player.x, player.z), Math.hypot(player.x, player.z));
+  sound.ambience(dt, zoneAt(player.x, player.z), Math.hypot(player.x, player.z));
   sound.setEngine(state.tool, player.moving || player.working > 0);
   ui.updateFloaters(dt, project);
   lastHud += dt;
@@ -512,10 +511,11 @@ window.addEventListener('orientationchange', () => setTimeout(resize, 200));
 
 // ---------- démarrage ----------
 for (let n = 1; n < state.rings; n++) openRing(W, n, true);
+hideLocked(W, state.rings);
 equipVisuals();
 rebuildFollowers();
 ui.refresh();
 document.getElementById('loading').classList.add('hidden');
 requestAnimationFrame(frame);
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
-window.__game = { state: () => state, game, player, fields };
+window.__game = { state: () => state, game, player, fields, cam, W };

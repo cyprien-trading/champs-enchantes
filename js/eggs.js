@@ -32,7 +32,7 @@ export class EggOpener {
     this.rays = new THREE.Mesh(new THREE.PlaneGeometry(9, 9), this.raysMat); this.rays.position.z = -3; this.rays.renderOrder = -1;
     this.back.add(this.rays);
     this.active = false;
-    ui.eggTap.addEventListener('pointerdown', () => { if (this.active && this.best < 5) this.speed = Math.max(this.speed, 4); });
+    ui.eggTap.addEventListener('pointerdown', () => { if (this.active && this.best < 5) this.tapped = true; });   // toucher l'écran accélère
   }
   render(renderer) {
     renderer.clearDepth(); renderer.render(this.back, this.cam);
@@ -44,7 +44,7 @@ export class EggOpener {
   open(eggIndex, results, fast = false) {
     return new Promise((resolve) => {
       this.clear();
-      this.active = true; this.done = resolve; this.t = 0; this.speed = fast ? 2.5 : 1; this.fast = fast;
+      this.active = true; this.done = resolve; this.t = 0; this.tapped = false; this.fast = fast;
       this.items = [];
       const n = results.length;
       this.best = Math.max(...results.map(r => r.def.r));
@@ -73,7 +73,8 @@ export class EggOpener {
   timeline() {
     const secret = this.best === 5;
     const appear = 0.25, shake = secret ? 3.0 : 0.95;
-    const hold = this.best === 5 ? 2.6 : this.best === 4 ? 1.7 : this.best === 3 ? 1.2 : 0.85;
+    // l'esprit sorti de l'œuf reste longtemps à l'écran, encore plus s'il est rare
+    const hold = this.best === 5 ? 4.5 : this.best === 4 ? 3.4 : this.best === 3 ? 2.8 : 2.2;
     return { appear, shake, burst: 0.15, hold, fade: 0.25, total: appear + shake + 0.15 + hold + 0.25 };
   }
   clear() {
@@ -88,8 +89,10 @@ export class EggOpener {
   update(dt, time) {
     if (!this.active) return;
     const T = this.T, secret = this.best === 5;
-    // le secret ne s'accélère pas pendant son apparition
-    const sp = secret && this.t < T.appear + T.shake + T.burst + T.hold ? (this.fast ? 1.5 : 1) : this.speed;
+    // en ouverture automatique, l'œuf tremble plus vite mais l'esprit reste visible ; le secret ne s'accélère pas
+    const inHold = this.t >= T.appear + T.shake + T.burst;
+    let sp = this.tapped ? 4 : this.fast ? (inHold ? 1.5 : 2.5) : 1;
+    if (secret && this.t < T.appear + T.shake + T.burst + T.hold) sp = this.fast ? 1.5 : 1;
     this.t += dt * sp;
     const t = this.t;
     const darkTarget = secret ? 0.82 : 0.45;
