@@ -177,8 +177,6 @@ export function cropGeometry(ring) {
 export function flowerGeometry(key, stem) {
   const f = FLOWERS[key], parts = [];
   const c1 = f.petals, c2 = f.heart;
-  parts.push(part(bladeGeom(0.04, stem, 0), '#3f8f2c', [0, 0, 0]));
-  parts.push(part(bladeGeom(0.04, stem, 0), '#3f8f2c', [0, 0, 0], [0, Math.PI / 2, 0]));
   const y = stem;
   switch (f.type) {
     case 'daisy':
@@ -210,8 +208,18 @@ export function flowerGeometry(key, stem) {
       parts.push(part(G.circle(0.6, 12), '#5c8a30', [0, y + 0.3, -0.01], [0.2, Math.PI, 0]));
       break;
   }
-  return mergeGeometries(parts, false);
+  // la tête de la fleur, 2,2 fois plus grosse, sur une tige épaisse avec deux feuilles
+  const head = mergeGeometries(parts, false);
+  head.translate(0, -y, 0); head.scale(FLOWER_SCALE, FLOWER_SCALE, FLOWER_SCALE); head.translate(0, y, 0);
+  const stems = [
+    part(bladeGeom(0.09, stem, 0), '#3f8f2c', [0, 0, 0]),
+    part(bladeGeom(0.09, stem, 0), '#3f8f2c', [0, 0, 0], [0, Math.PI / 2, 0]),
+    part(G.leaf(0.12, 0.34), '#4fae36', [0.05, stem * 0.45, 0], [0, 0, -1.0]),
+    part(G.leaf(0.12, 0.34), '#4fae36', [-0.05, stem * 0.6, 0], [0, Math.PI, -1.0]),
+  ];
+  return mergeGeometries([...stems, head], false);
 }
+export const FLOWER_SCALE = 2.2;
 
 // ---------- textures texte ----------
 export function textTexture(lines, opts = {}) {
@@ -441,6 +449,30 @@ const bodyR = (y) => { const k = Math.min(1, Math.abs(y) / 0.5); return 0.44 * M
 const TOP_PARTS = new Set(['grassHair', 'earsPointy', 'earsLong', 'earsRound', 'earsSmall', 'horn', 'hatStraw', 'hatHoled', 'wheatTop', 'crownWheat', 'cloverTop', 'hatLeaf',
   'crest', 'antennae', 'antennaeLong', 'lavenderSprig', 'antlers', 'flowerTop', 'hatPetal', 'longStrands', 'tallGrass', 'windSwirl', 'cloverHalo']);
 
+// Matériau du corps : plus clair en haut, plus sombre en bas, un ventre clair devant, et un liseré lumineux sur les bords.
+function spiritBodyMat(color, emissive, emissiveIntensity, belly, rim, rimAmt, bellyOn) {
+  const m = new THREE.MeshToonMaterial({ color, gradientMap: gradient(), emissive, emissiveIntensity });
+  const u = { uBelly: { value: new THREE.Color(belly) }, uRim: { value: new THREE.Color(rim) }, uRimAmt: { value: rimAmt }, uBellyOn: { value: bellyOn ? 1 : 0 } };
+  m.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, u);
+    sh.vertexShader = 'varying vec3 vLocal;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vLocal = position;');
+    sh.fragmentShader = 'varying vec3 vLocal;\nuniform vec3 uBelly;\nuniform vec3 uRim;\nuniform float uRimAmt;\nuniform float uBellyOn;\n' + sh.fragmentShader
+      .replace('#include <color_fragment>', `#include <color_fragment>
+  diffuseColor.rgb *= mix(0.8, 1.1, smoothstep(-0.5, 0.45, vLocal.y));
+  float bd = length(vec2(vLocal.x / 0.25, (vLocal.y + 0.21) / 0.23));
+  diffuseColor.rgb = mix(diffuseColor.rgb, uBelly, uBellyOn * (1.0 - smoothstep(0.88, 1.0, bd)) * smoothstep(0.12, 0.26, vLocal.z));`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+  float rimF = 1.0 - clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0);
+  totalEmissiveRadiance += uRim * pow(rimF, 2.2) * uRimAmt;`);
+  };
+  m.customProgramCacheKey = () => 'spiritBody';
+  return m;
+}
+const MOUTH = new THREE.CircleGeometry(0.064, 16, Math.PI, Math.PI);
+const TONGUE = new THREE.CircleGeometry(0.034, 12, 0, Math.PI);
+const BROW = new THREE.TorusGeometry(0.075, 0.014, 4, 10, Math.PI * 0.55);
+const lighten = (c, k, to = '#ffffff') => new THREE.Color(c).lerp(new THREE.Color(to), k).getStyle();
+
 export function buildSpirit(def, shiny = false) {
   const root = new THREE.Group();
   const g = new THREE.Group(); root.add(g);
@@ -453,31 +485,59 @@ export function buildSpirit(def, shiny = false) {
   const [sx, sy, sz] = BODY[def.shape] || BODY.round;
   const top = 0.5 * sy - 0.01, eyeY = 0.1 * sy, front = bodyR(eyeY / sy) * sz;
   const surf = (y, a) => { const r = bodyR(y / sy); return [Math.sin(a) * r * sx, y, Math.cos(a) * r * sz]; };  // point sur le corps, a = 0 devant
+  const zOn = (x, y) => sz * Math.sqrt(Math.max(0, bodyR(y / sy) ** 2 - (x / sx) ** 2));        // avant du corps en (x, y)
   const flap = (o, axis, amp, speed, phase = 0) => anim.push({ o, type: 'flap', axis, amp, speed, phase, base: o.rotation[axis] });
+  const has = (...k) => k.some(p => def.parts.includes(p));
   // corps
-  g.add(outline(mesh(G.marsh(), mat, null, null, [sx, sy, sz])));
+  const bodyMat = spiritBodyMat(bodyColor, emissive, glowAmt + 0.06, lighten(bodyColor, 0.5, '#fffbea'),
+    lighten(shiny ? '#ffe680' : def.color, 0.55), 0.32 + glowAmt * 0.8 + (shiny ? 0.3 : 0), !has('sunFace'));
+  g.add(outline(mesh(G.marsh(), bodyMat, null, null, [sx, sy, sz])));
   if (def.shape === 'cloud') for (const [x, y, r] of [[-0.2, top + 0.02, 0.2], [0.05, top + 0.08, 0.24], [0.27, top, 0.17]]) g.add(outline(mesh(G.sphere(r, 14, 10), mat, [x, y, -0.04])));
   if (def.shape === 'swirl') g.add(mesh(G.torus(0.12, 0.05, 6, 12, Math.PI * 1.5), mat, [0, top + 0.08, 0], [0, 0, 0.5]));
-  // petite mèche sur la tête, qui ondule
+  // mèche sur la tête, en trois flammèches qui ondulent
   if (def.shape !== 'cloud' && def.shape !== 'swirl' && !def.parts.some(p => TOP_PARTS.has(p))) {
-    const wisp = new THREE.Group(); wisp.position.set(0, top - 0.03, -0.02); g.add(wisp);
-    wisp.add(outline(mesh(G.drop(), m2, [0, 0.2, 0], [0, 0, 0.15], [0.34, 0.44, 0.34]), 0.02));
-    wisp.add(mesh(G.drop(), m2, [0.12, 0.1, 0.02], [0, 0, -0.55], [0.18, 0.24, 0.18]));
+    const m2l = toon(lighten(def.color2, 0.35), { emissive: def.color2, emissiveIntensity: glowAmt * 0.8 + 0.12 });
+    const wisp = new THREE.Group(); wisp.position.set(0, top - 0.04, -0.02); g.add(wisp);
+    wisp.add(outline(mesh(G.drop(), m2, [0, 0.21, 0], [0, 0, 0.22], [0.32, 0.46, 0.32]), 0.02));
+    wisp.add(outline(mesh(G.drop(), m2l, [0.13, 0.1, -0.03], [0, 0, -0.65], [0.17, 0.26, 0.17]), 0.015));
+    wisp.add(outline(mesh(G.drop(), m2l, [-0.12, 0.08, -0.04], [0, 0, 0.8], [0.14, 0.21, 0.14]), 0.015));
     flap(wisp, 'z', 0.14, 2.6);
   }
-  // grands yeux
+  // grands yeux : blanc, iris coloré, pupille, deux reflets ; ils clignent ensemble
   const golden = def.parts.includes('goldenEyes');
   const ez = front;
+  const irisC = golden ? '#ffb000' : lighten(def.color2, 0.45, '#24163a');
+  const whiteM = toon('#ffffff', { emissive: '#ffffff', emissiveIntensity: 0.2 });
+  const irisM = toon(irisC, { emissive: irisC, emissiveIntensity: golden ? 0.6 : 0.15 });
+  const shineM = toon('#ffffff', { emissive: '#ffffff', emissiveIntensity: 1 });
+  const blink = { period: 3.2 + Math.random() * 2.5, phase: Math.random() * 6 };
   for (const s of [-1, 1]) {
-    g.add(mesh(G.sphere(0.145, 14, 10), toon('#ffffff', { emissive: '#ffffff', emissiveIntensity: 0.2 }), [0.17 * s, eyeY, ez - 0.05], null, [0.85, 1.1, 0.5]));
-    g.add(mesh(G.sphere(0.09, 12, 8), toon(golden ? '#ffb000' : '#1e140c', golden ? { emissive: '#ffb000', emissiveIntensity: 0.6 } : {}), [0.17 * s, eyeY - 0.015, ez + 0.01], null, [0.85, 1.15, 0.45]));
-    g.add(mesh(G.sphere(0.028, 6, 4), toon('#ffffff', { emissive: '#ffffff', emissiveIntensity: 1 }), [0.17 * s + 0.035, eyeY + 0.045, ez + 0.05]));
+    const ex = 0.165 * s, eye = new THREE.Group();
+    eye.position.set(ex, eyeY, zOn(ex, eyeY)); eye.rotation.y = s * 0.2; g.add(eye);
+    eye.add(mesh(G.sphere(0.15, 16, 12), whiteM, [0, 0, -0.05], null, [0.82, 1.08, 0.5]));
+    eye.add(mesh(G.sphere(0.102, 14, 10), irisM, [0, -0.014, -0.004], null, [0.8, 1.06, 0.46]));
+    eye.add(mesh(G.sphere(0.058, 12, 8), toon('#120a06'), [0, -0.016, 0.03], null, [0.8, 1.06, 0.42]));
+    eye.add(mesh(G.sphere(0.032, 8, 6), shineM, [0.036 * s, 0.045, 0.05]));
+    eye.add(mesh(G.sphere(0.016, 6, 4), shineM, [-0.03 * s, -0.05, 0.045]));
+    anim.push({ o: eye, type: 'blink', ...blink });
+    // sourcil en petit arc
+    if (!has('sunFace')) { const by = eyeY + 0.205; g.add(mesh(BROW, toon('#3a2216'), [ex * 1.04, by, zOn(ex * 1.04, by) + 0.004], [0, s * 0.25, Math.PI * 0.225 - s * 0.12])); }
+    // joues roses
+    if (!has('cheeks', 'sunFace')) { const cx = 0.29 * sx * s, cy = eyeY - 0.13; g.add(mesh(G.sphere(0.065, 10, 8), toon('#ff8fa3', { transparent: true, opacity: 0.8, emissive: '#ff6f8a', emissiveIntensity: 0.25 }), [cx, cy, zOn(cx, cy) - 0.012], [0, s * 0.6, 0], [1.2, 0.65, 0.35])); }
   }
-  g.add(mesh(G.torus(0.05, 0.013, 4, 10, Math.PI), toon('#3a2216'), [0, eyeY - 0.17, ez - 0.03], [0, 0, Math.PI]));
-  // petits bras et petits pieds
+  // bouche ouverte qui sourit, avec une petite langue
+  if (!has('beak', 'beakLong')) {
+    const my = eyeY - 0.165, mz = zOn(0, my);
+    g.add(mesh(MOUTH, toon('#4a1a14', { side: THREE.DoubleSide }), [0, my, mz + 0.006], null, [1.15, 0.9, 1]));
+    g.add(mesh(TONGUE, toon('#ff7a8f', { side: THREE.DoubleSide }), [0, my - 0.056, mz + 0.009]));
+  }
+  // petits bras qui bougent un peu, et petits pieds à semelle plus foncée
+  const footM = toon(lighten(bodyColor, 0.22, '#000000'), { emissive, emissiveIntensity: glowAmt * 0.5 });
   for (const s of [-1, 1]) {
-    g.add(outline(mesh(G.sphere(0.1, 10, 8), mat, [(0.44 * sx + 0.01) * s, -0.1, 0.03], [0, 0, 0.5 * s], [0.75, 1.25, 0.8]), 0.02));
-    g.add(outline(mesh(G.sphere(0.11, 10, 8), mat, [0.17 * sx * s, -0.5 * sy - 0.01, 0.06], null, [1.05, 0.55, 1.3]), 0.02));
+    const arm = new THREE.Group(); arm.position.set(0.4 * sx * s, -0.06, 0.04); arm.rotation.z = 0.75 * s; g.add(arm);
+    arm.add(outline(mesh(G.capsule(0.065, 0.1), bodyMat, [0.02 * s, -0.11, 0]), 0.02));
+    flap(arm, 'z', 0.12 * s, 2.2, s);
+    g.add(outline(mesh(G.sphere(0.115, 12, 8), footM, [0.17 * sx * s, -0.5 * sy - 0.01, 0.07], null, [1.05, 0.55, 1.35]), 0.02));
   }
 
   const P = (geom, m, pos, rot, scl) => { const o = mesh(geom, m, pos, rot, scl); g.add(o); return o; };
@@ -528,7 +588,7 @@ export function buildSpirit(def, shiny = false) {
       case 'wingsPetal': wingPair(() => G.leaf(0.2, 0.42), def.color2, 0.75, 0.15, -0.3, 1.0, 14); break;
       case 'stripes':
         if (def.shape === 'seed') for (const x of [-0.18, 0, 0.18]) P(G.torus(0.42, 0.018, 4, 20, Math.PI), m2, [x, 0, 0], [0, Math.PI / 2, -Math.PI / 2], [1, 1.3, 0.75]);
-        else for (const y of [-0.15, 0.1]) P(G.torus(bodyR(y) * sx + 0.01, 0.035, 4, 24), toon('#3a2816'), [0, y, 0], [Math.PI / 2, 0, 0], [1, sz / sx, 1]);
+        else for (const y of [-0.13, -0.33]) P(G.torus(bodyR(y) * sx + 0.01, 0.035, 4, 24), toon('#3a2816'), [0, y, 0], [Math.PI / 2, 0, 0], [1, sz / sx, 1]);
         break;
       case 'cloverForehead': clover(def.color2, 0.07, [0, eyeY + 0.22, ez - 0.02], [0, 0, 0]); break;
       case 'wingsClover4': for (const s of [-1, 1]) for (const k of [0, 1]) { const pivot = new THREE.Group(); pivot.position.set(0.2 * s, 0.1 - k * 0.2, -0.3); pivot.add(mesh(G.heart(0.28), wingMat(def.color2, 0.8), null, [0, 0, -s * (1.2 + k * 0.7)])); pivot.rotation.y = s * 0.5; g.add(pivot); flap(pivot, 'y', 0.4 * s, 6, k); } break;
@@ -575,8 +635,11 @@ export function buildSpirit(def, shiny = false) {
 export function animateSpirit(root, t, phase = 0) {
   const b = root.userData.body;
   b.position.y = Math.sin(t * 2.2 + phase) * 0.06;
+  const sq = Math.cos(t * 2.2 + phase) * 0.022;
+  b.scale.set(1 - sq * 0.5, 1 + sq, 1 - sq * 0.5);
   for (const a of root.userData.anim) {
     if (a.type === 'flap') a.o.rotation[a.axis] = a.base + Math.sin(t * a.speed + a.phase) * a.amp;
+    else if (a.type === 'blink') { const c = (t + a.phase) % a.period; a.o.scale.y = c < 0.14 ? Math.max(0.08, Math.abs(c - 0.07) / 0.07) : 1; }
     else a.o.rotation[a.axis] += a.speed * 0.016;
   }
 }

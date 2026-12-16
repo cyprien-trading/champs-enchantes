@@ -42,8 +42,9 @@ export const FLOWERS = {
   rosedespres: { name: 'Rose des prés', type: 'ball', petals: '#ff4f6d', heart: '#c21f45' },
 };
 
-export const FLOWER_CHANCES = [1 / 20, 1 / 50, 1 / 100];
-export const FLOWER_MULTS = [10, 25, 50];
+// 5 fois plus rares depuis le 16 décembre 2026, et 5 fois plus chères pour que les gains restent les mêmes
+export const FLOWER_CHANCES = [1 / 100, 1 / 250, 1 / 500];
+export const FLOWER_MULTS = [50, 125, 250];
 
 // Champs et cultures
 export const RINGS = [
@@ -54,28 +55,29 @@ export const RINGS = [
   { crop: 'Herbes hautes', cropKey: 'hautes', value: 625, hp: 625, ground: '#94b04c', flowers: ['violette', 'orchidee', 'pivoine'], egg: 'Œuf des herbes hautes' },
   { crop: 'Tournesols', cropKey: 'tournesol', value: 3125, hp: 3125, ground: '#8aa043', flowers: ['pivoine', 'tournesolgeant', 'rosedespres'], egg: 'Œuf de tournesol' },
 ];
-export const BARRIER_PRICES = [0, 6000, 75000, 1e6, 11e6, 250e6];
+export const BARRIER_PRICES = [0, 1000, 75000, 1e6, 11e6, 250e6];   // champ 2 : 6 000 divisé par 6
 
+// Tous les prix des outils et des sacs ont été divisés par 10 le 16 décembre 2026.
 export const TOOLS = [
   { key: 'ciseaux', name: 'Ciseaux de jardin', force: 1, money: 1, price: 0 },
   { key: 'faucille', name: 'Faucille', force: 3, money: 1.25, price: 400 },
-  { key: 'serpe', name: 'Serpe', force: 8, money: 1.5, price: 45000 },
-  { key: 'faux', name: 'Faux', force: 20, money: 2, price: 400000 },
-  { key: 'tondeuse', name: 'Tondeuse à main', force: 50, money: 2.5, price: 800000 },
-  { key: 'moteur', name: 'Tondeuse à moteur', force: 130, money: 3, price: 6.5e6 },
-  { key: 'debroussailleuse', name: 'Débroussailleuse', force: 320, money: 4, price: 60e6 },
-  { key: 'tracteur', name: 'Tracteur-tondeuse', force: 800, money: 5, price: 150e6 },
+  { key: 'serpe', name: 'Serpe', force: 8, money: 1.5, price: 4500 },
+  { key: 'faux', name: 'Faux', force: 20, money: 2, price: 40000 },
+  { key: 'tondeuse', name: 'Tondeuse à main', force: 50, money: 2.5, price: 80000 },
+  { key: 'moteur', name: 'Tondeuse à moteur', force: 130, money: 3, price: 650000 },
+  { key: 'debroussailleuse', name: 'Débroussailleuse', force: 320, money: 4, price: 6e6 },
+  { key: 'tracteur', name: 'Tracteur-tondeuse', force: 800, money: 5, price: 15e6 },
 ];
 
 export const BAGS = [
   { key: 'poche', name: 'Poche', cap: 10, price: 0 },
   { key: 'sacoche', name: 'Sacoche', cap: 25, price: 150 },
-  { key: 'panier', name: 'Panier', cap: 50, price: 30000 },
-  { key: 'toile', name: 'Sac de toile', cap: 100, price: 55000 },
-  { key: 'hotte', name: 'Hotte', cap: 200, price: 600000 },
-  { key: 'jute', name: 'Grand sac de jute', cap: 400, price: 5e6 },
-  { key: 'tonneau', name: 'Tonneau à bretelles', cap: 800, price: 9e6 },
-  { key: 'silo', name: 'Silo à dos', cap: 1600, price: 85e6 },
+  { key: 'panier', name: 'Panier', cap: 50, price: 3000 },
+  { key: 'toile', name: 'Sac de toile', cap: 100, price: 5500 },
+  { key: 'hotte', name: 'Hotte', cap: 200, price: 60000 },
+  { key: 'jute', name: 'Grand sac de jute', cap: 400, price: 500000 },
+  { key: 'tonneau', name: 'Tonneau à bretelles', cap: 800, price: 900000 },
+  { key: 'silo', name: 'Silo à dos', cap: 1600, price: 8.5e6 },
 ];
 
 export const EGGS = [
@@ -178,7 +180,7 @@ export const MULTI_COUNTS = [1, 3, 5, 8];
 export const QUESTS = [
   { key: 'eggs', name: 'Ouvrir des œufs', tiers: [20, 100, 1000, 10000, 100000] },
   { key: 'cut', name: 'Couper des cultures', tiers: [100, 10000, 1e6, 1e8] },
-  { key: 'flowers', name: 'Récolter des fleurs rares', tiers: [10, 100, 1000, 10000, 100000] },
+  { key: 'flowers', name: 'Récolter des fleurs rares', tiers: [2, 20, 200, 2000, 20000] },
   { key: 'money', name: "Gagner de l'argent (au total)", tiers: [1e3, 1e6, 1e9, 1e12, 1e15, 1e18] },
   { key: 'rings', name: 'Débloquer des champs', tiers: [3, 6, 12, 24, 48] },
   { key: 'shinies', name: 'Obtenir des esprits brillants', tiers: [1, 10, 100, 1000] },

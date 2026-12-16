@@ -1,7 +1,8 @@
 // Les champs : des touffes sur six grands rectangles en ligne, coupe, chaume, fleurs rares, repousse, barres de vie.
 import * as THREE from 'three';
 import { RINGS, TUFT_SPACING, CUT_RADIUS, FLOWER_CHANCES, FIELD_W, FIELD_Z } from './data.js';
-import { cropGeometry, flowerGeometry, vtoon, CROP_HEIGHT } from './models.js';
+import { cropGeometry, flowerGeometry, vtoon, glowTexture, starTexture, gradient, CROP_HEIGHT } from './models.js';
+import { FLOWERS } from './data.js';
 import { eggPos, gatePos } from './world.js';
 
 const TILE = 30;                       // les champs sont découpés en carrés de 30 m (un paquet de touffes chacun)
@@ -69,13 +70,35 @@ export class Fields {
     for (let i = 0; i < N; i++) this.writeCrop(i, 1, false);
     for (const im of this.meshes) { im.instanceMatrix.needsUpdate = true; im.computeBoundingSphere(); }
     // fleurs rares : une InstancedMesh par champ et par fleur
+    // elles brillent un peu d'elles-mêmes (couleur de la fleur ajoutée en lumière)
+    const fmat = new THREE.MeshToonMaterial({ color: '#ffffff', vertexColors: true, gradientMap: gradient(), side: THREE.DoubleSide });
+    fmat.onBeforeCompile = (sh) => {
+      sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += vColor.rgb * 0.45;');
+    };
     this.flowerMeshes = RINGS.map((ring, i) => ring.flowers.map((key, slot) => {
       const cap = Math.ceil(this.ringCount[i] * FLOWER_CHANCES[slot] * 2.2) + 12;
-      const im = new THREE.InstancedMesh(flowerGeometry(key, CROP_HEIGHT[i] + 0.25), mat, cap);
+      const im = new THREE.InstancedMesh(flowerGeometry(key, CROP_HEIGHT[i] + 0.6), fmat, cap);
       im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       im.count = 0; im.frustumCulled = false; scene.add(im);
       return im;
     }));
+    // un halo lumineux qui pulse au-dessus de chaque fleur, visible de loin
+    this.flowerPt = new Int32Array(N).fill(-1);
+    this.glowMat = new THREE.PointsMaterial({ size: 3.4, map: glowTexture(), vertexColors: true, transparent: true, opacity: 0.9,
+      blending: THREE.AdditiveBlending, depthWrite: false });
+    this.starMat = new THREE.PointsMaterial({ size: 1.5, map: starTexture(), color: '#fffbe0', transparent: true, opacity: 1,
+      blending: THREE.AdditiveBlending, depthWrite: false });
+    this.glows = RINGS.map((ring, i) => {
+      const cap = this.flowerMeshes[i].reduce((a, im) => a + im.instanceMatrix.count, 0);
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(cap * 3), 3));
+      g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(cap * 3), 3));
+      g.setDrawRange(0, 0);
+      const pts = new THREE.Points(g, this.glowMat); pts.frustumCulled = false; scene.add(pts);
+      const star = new THREE.Points(g, this.starMat); star.frustumCulled = false; pts.add(star);   // une étoile qui scintille
+      return pts;
+    });
+    this.glowT = 0;
     this.damaged = new Set();
     this.growing = []; this.growT = 0;
     this.buildBars(scene);
@@ -117,6 +140,7 @@ export class Fields {
     for (const im of this.meshes) { im.instanceColor.array.fill(1); im.instanceColor.clearUpdateRanges(); im.instanceColor.needsUpdate = true; }
     // nouvelles fleurs
     const fill = this.flowerMeshes.map(arr => arr.map(() => 0));
+    const gfill = [0, 0, 0, 0, 0, 0], col = new THREE.Color();
     const c1 = FLOWER_CHANCES[2], c2 = c1 + FLOWER_CHANCES[1], c3 = c2 + FLOWER_CHANCES[0];
     for (let i = 0; i < this.N; i++) {
       const x = Math.random();
@@ -129,7 +153,17 @@ export class Fields {
         else k = 0;
       }
       this.kind[i] = k;
+      this.flowerPt[i] = -1;
+      if (k) {
+        const g = this.glows[ring].geometry, n = gfill[ring]++;
+        g.attributes.position.setXYZ(n, this.px[i], (CROP_HEIGHT[ring] + 0.75) * this.scl[i], this.pz[i]);
+        col.set(FLOWERS[RINGS[ring].flowers[k - 1]].petals).lerp(new THREE.Color('#fff6c0'), 0.15);
+        g.attributes.color.setXYZ(n, col.r, col.g, col.b);
+        this.flowerPt[i] = n;
+      }
     }
+    this.glows.forEach((pts, ring) => { const g = pts.geometry; g.setDrawRange(0, gfill[ring]); g.attributes.position.needsUpdate = true; g.attributes.color.needsUpdate = true; });
+    if (!instant) this.glowMat.opacity = this.starMat.opacity = 0;
     this.flowerMeshes.forEach((arr, ring) => arr.forEach((im, s) => { im.count = fill[ring][s]; im.instanceMatrix.clearUpdateRanges(); im.instanceMatrix.needsUpdate = true; }));
     if (instant) {
       for (const i of grown) this.writeCrop(i, 1, false);
@@ -163,6 +197,7 @@ export class Fields {
           this.cut[i] = 1; this.damaged.delete(i);
           this.writeCrop(i, 0.13); this.tint(i, 0.95, 0.85, 0.55);
           if (this.flowerInst[i] >= 0) this.writeFlower(i, 0);
+          if (this.flowerPt[i] >= 0) { const a = this.glows[this.ring[i]].geometry.attributes.position; a.setY(this.flowerPt[i], -50); a.needsUpdate = true; }
           res.cut.push({ i, ring: this.ring[i], kind: this.kind[i], x: this.px[i], z: this.pz[i], color: CROP_COLORS[this.ring[i]] });
         } else this.hp[i] = 1e-6;
       } else this.damaged.add(i);
@@ -198,7 +233,7 @@ export class Fields {
 
   update(dt, camera, px, pz, rings) {
     // repousse animée
-    if (this.growing.length) {
+    if (this.growing.length || this.growFlowers) {
       this.growT += dt;
       const k = Math.min(1, this.growT / 0.55);
       const e = 1 + 2.2 * Math.pow(k - 1, 3) + 1.2 * Math.pow(k - 1, 2);
@@ -208,8 +243,13 @@ export class Fields {
         for (let i = 0; i < this.N; i++) if (this.flowerInst[i] >= 0) this.flowerMeshes[this.ring[i]][this.kind[i] - 1].setMatrixAt(this.flowerInst[i], this.matrix(i, 1, Math.max(0.05, e)));
         this.flowerMeshes.forEach(arr => arr.forEach(im => { im.instanceMatrix.clearUpdateRanges(); im.instanceMatrix.needsUpdate = true; }));
       }
+      if (this.growFlowers) { this.glowMat.opacity = 0.9 * k; this.starMat.opacity = k; }
       if (k >= 1) { this.growing = []; this.growFlowers = false; }
     }
+    this.glowT += dt;
+    this.glowMat.size = 3.4 * (1 + 0.18 * Math.sin(this.glowT * 3.2));
+    this.starMat.size = 1.5 * (0.55 + 0.45 * Math.abs(Math.sin(this.glowT * 2.1)));
+    this.glows.forEach((pts, ring) => { pts.visible = ring < rings; });
     // carrés trop loin, et champs encore fermés derrière leur mur : cachés
     const cp = camera.position;
     for (const im of this.meshes) {
