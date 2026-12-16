@@ -1,0 +1,234 @@
+// Les champs : environ 44 000 touffes, coupe, chaume, fleurs rares, repousse, barres de vie.
+import * as THREE from 'three';
+import { RING_EDGES, RINGS, TUFT_SPACING, CUT_RADIUS, FLOWER_CHANCES } from './data.js';
+import { cropGeometry, flowerGeometry, vtoon, CROP_HEIGHT } from './models.js';
+import { eggPos, gatePos } from './world.js';
+
+const SECTORS = 16;
+const WORLD_R = RING_EDGES[6];
+const CROP_COLORS = ['#6fcf4a', '#f2c94c', '#4cbb56', '#9a7fd8', '#b5d24e', '#ffc21a'];
+
+function rng(seed) { let s = seed >>> 0; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
+
+export class Fields {
+  constructor(scene) {
+    this.scene = scene;
+    const nx = Math.ceil((WORLD_R * 2) / TUFT_SPACING);
+    this.nx = nx;
+    this.grid = new Int32Array(nx * nx).fill(-1);
+    const r = rng(42);
+    const tmp = [];
+    const clear = [];
+    for (let i = 0; i < 6; i++) { clear.push([eggPos(i), 2.6]); clear.push([gatePos(i, 1.5), 2.8]); }
+    for (let iz = 0; iz < nx; iz++) for (let ix = 0; ix < nx; ix++) {
+      const x = -WORLD_R + (ix + 0.5) * TUFT_SPACING + (r() - 0.5) * 0.7;
+      const z = -WORLD_R + (iz + 0.5) * TUFT_SPACING + (r() - 0.5) * 0.7;
+      const d = Math.hypot(x, z);
+      let ring = -1;
+      for (let k = 0; k < 6; k++) if (d > RING_EDGES[k] + 0.8 && d < RING_EDGES[k + 1] - 0.8) { ring = k; break; }
+      if (ring < 0) continue;
+      let blocked = false;
+      for (const [p, rad] of clear) if ((x - p.x) ** 2 + (z - p.z) ** 2 < rad * rad) { blocked = true; break; }
+      if (blocked) continue;
+      const ang = Math.atan2(x, z);
+      const sector = Math.min(SECTORS - 1, Math.floor(((ang + Math.PI) / (Math.PI * 2)) * SECTORS));
+      tmp.push({ x, z, ring, sector, cell: ix + iz * nx, rot: r() * Math.PI * 2, s: 0.85 + r() * 0.35 });
+    }
+    const N = tmp.length; this.N = N;
+    this.px = new Float32Array(N); this.pz = new Float32Array(N); this.ring = new Uint8Array(N);
+    this.meshIdx = new Uint16Array(N); this.inst = new Int32Array(N);
+    this.rot = new Float32Array(N); this.scl = new Float32Array(N);
+    this.hp = new Float32Array(N); this.kind = new Uint8Array(N); this.cut = new Uint8Array(N);
+    this.flowerInst = new Int32Array(N).fill(-1);
+    this.ringCount = [0, 0, 0, 0, 0, 0];
+    // une InstancedMesh par anneau et par secteur
+    const counts = {};
+    tmp.forEach(p => { const k = p.ring * SECTORS + p.sector; counts[k] = (counts[k] || 0) + 1; });
+    this.meshes = [];
+    const meshOf = {};
+    const geos = RINGS.map((_, i) => cropGeometry(i));
+    const mat = vtoon({ side: THREE.DoubleSide });
+    for (let ring = 0; ring < 6; ring++) for (let s = 0; s < SECTORS; s++) {
+      const k = ring * SECTORS + s; if (!counts[k]) continue;
+      const im = new THREE.InstancedMesh(geos[ring], mat, counts[k]);
+      im.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(counts[k] * 3).fill(1), 3);
+      im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      im.userData.fill = 0; im.userData.ring = ring;
+      meshOf[k] = this.meshes.length; this.meshes.push(im); scene.add(im);
+    }
+    tmp.forEach((p, i) => {
+      this.px[i] = p.x; this.pz[i] = p.z; this.ring[i] = p.ring; this.rot[i] = p.rot; this.scl[i] = p.s;
+      this.hp[i] = RINGS[p.ring].hp; this.grid[p.cell] = i; this.ringCount[p.ring]++;
+      const mi = meshOf[p.ring * SECTORS + p.sector]; const im = this.meshes[mi];
+      this.meshIdx[i] = mi; this.inst[i] = im.userData.fill++;
+    });
+    this._m = new THREE.Matrix4(); this._q = new THREE.Quaternion(); this._p = new THREE.Vector3(); this._s = new THREE.Vector3(); this._e = new THREE.Euler();
+    for (let i = 0; i < N; i++) this.writeCrop(i, 1, false);
+    for (const im of this.meshes) { im.instanceMatrix.needsUpdate = true; im.computeBoundingSphere(); }
+    // fleurs rares : une InstancedMesh par anneau et par fleur
+    this.flowerMeshes = RINGS.map((ring, i) => ring.flowers.map((key, slot) => {
+      const cap = Math.ceil(this.ringCount[i] * FLOWER_CHANCES[slot] * 2.2) + 12;
+      const im = new THREE.InstancedMesh(flowerGeometry(key, CROP_HEIGHT[i] + 0.25), mat, cap);
+      im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      im.count = 0; im.frustumCulled = false; scene.add(im);
+      return im;
+    }));
+    this.damaged = new Set();
+    this.growing = []; this.growT = 0;
+    this.buildBars(scene);
+    this.regrowAll(true);
+  }
+
+  matrix(i, sy, grow = 1) {
+    const s = this.scl[i] * grow;
+    this._p.set(this.px[i], 0, this.pz[i]);
+    this._e.set(0, this.rot[i], 0); this._q.setFromEuler(this._e);
+    this._s.set(s, s * sy, s);
+    return this._m.compose(this._p, this._q, this._s);
+  }
+  writeCrop(i, sy, upload = true, grow = 1) {
+    const im = this.meshes[this.meshIdx[i]], k = this.inst[i];
+    im.setMatrixAt(k, this.matrix(i, sy, grow));
+    if (upload) { im.instanceMatrix.addUpdateRange(k * 16, 16); im.instanceMatrix.needsUpdate = true; }
+  }
+  tint(i, r, g, b) {
+    const im = this.meshes[this.meshIdx[i]], k = this.inst[i];
+    im.instanceColor.setXYZ(k, r, g, b);
+    im.instanceColor.addUpdateRange(k * 3, 3); im.instanceColor.needsUpdate = true;
+  }
+  writeFlower(i, scale) {
+    const f = this.flowerInst[i]; if (f < 0) return;
+    const im = this.flowerMeshes[this.ring[i]][this.kind[i] - 1];
+    im.setMatrixAt(f, this.matrix(i, 1, scale));
+    im.instanceMatrix.addUpdateRange(f * 16, 16); im.instanceMatrix.needsUpdate = true;
+  }
+
+  // Tout repousse d'un coup (à chaque vente), et les fleurs rares sont retirées au sort.
+  regrowAll(instant = false) {
+    const grown = [];
+    for (let i = 0; i < this.N; i++) {
+      if (this.cut[i]) grown.push(i);
+      this.cut[i] = 0; this.hp[i] = RINGS[this.ring[i]].hp;
+    }
+    this.damaged.clear();
+    for (const im of this.meshes) { im.instanceColor.array.fill(1); im.instanceColor.clearUpdateRanges(); im.instanceColor.needsUpdate = true; }
+    // nouvelles fleurs
+    const fill = this.flowerMeshes.map(arr => arr.map(() => 0));
+    const c1 = FLOWER_CHANCES[2], c2 = c1 + FLOWER_CHANCES[1], c3 = c2 + FLOWER_CHANCES[0];
+    for (let i = 0; i < this.N; i++) {
+      const x = Math.random();
+      let k = x < c1 ? 3 : x < c2 ? 2 : x < c3 ? 1 : 0;
+      const ring = this.ring[i];
+      this.flowerInst[i] = -1;
+      if (k) {
+        const im = this.flowerMeshes[ring][k - 1];
+        if (fill[ring][k - 1] < im.instanceMatrix.count) { this.flowerInst[i] = fill[ring][k - 1]++; im.setMatrixAt(this.flowerInst[i], this.matrix(i, 1, instant ? 1 : 0.01)); }
+        else k = 0;
+      }
+      this.kind[i] = k;
+    }
+    this.flowerMeshes.forEach((arr, ring) => arr.forEach((im, s) => { im.count = fill[ring][s]; im.instanceMatrix.clearUpdateRanges(); im.instanceMatrix.needsUpdate = true; }));
+    if (instant) {
+      for (const i of grown) this.writeCrop(i, 1, false);
+      for (const im of this.meshes) { im.instanceMatrix.clearUpdateRanges(); im.instanceMatrix.needsUpdate = true; }
+      this.growing = [];
+    } else {
+      this.growing = grown; this.growT = 0;
+      this.growFlowers = true;
+    }
+  }
+
+  // Un coup d'outil sur toutes les plantes de la zone. Renvoie les plantes coupées.
+  hit(cx, cz, force, space, ringsUnlocked) {
+    const res = { touched: 0, cut: [] };
+    const nx = this.nx, ix0 = Math.floor((cx + WORLD_R) / TUFT_SPACING), iz0 = Math.floor((cz + WORLD_R) / TUFT_SPACING);
+    const R2 = (CUT_RADIUS + 0.35) ** 2;
+    const list = [];
+    for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) {
+      const ix = ix0 + dx, iz = iz0 + dz; if (ix < 0 || iz < 0 || ix >= nx || iz >= nx) continue;
+      const i = this.grid[ix + iz * nx]; if (i < 0 || this.cut[i]) continue;
+      if (this.ring[i] >= ringsUnlocked) continue;
+      const d2 = (this.px[i] - cx) ** 2 + (this.pz[i] - cz) ** 2;
+      if (d2 < R2) list.push([d2, i]);
+    }
+    list.sort((a, b) => a[0] - b[0]);
+    for (const [, i] of list) {
+      res.touched++;
+      this.hp[i] -= force;
+      if (this.hp[i] <= 0) {
+        if (res.cut.length < space) {
+          this.cut[i] = 1; this.damaged.delete(i);
+          this.writeCrop(i, 0.13); this.tint(i, 0.95, 0.85, 0.55);
+          if (this.flowerInst[i] >= 0) this.writeFlower(i, 0);
+          res.cut.push({ i, ring: this.ring[i], kind: this.kind[i], x: this.px[i], z: this.pz[i], color: CROP_COLORS[this.ring[i]] });
+        } else this.hp[i] = 1e-6;
+      } else this.damaged.add(i);
+    }
+    return res;
+  }
+
+  // Les plantes encore debout dans la zone (pour savoir si l'outil travaille)
+  anyInZone(cx, cz, ringsUnlocked) {
+    const nx = this.nx, ix0 = Math.floor((cx + WORLD_R) / TUFT_SPACING), iz0 = Math.floor((cz + WORLD_R) / TUFT_SPACING);
+    const R2 = (CUT_RADIUS + 0.35) ** 2;
+    for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) {
+      const ix = ix0 + dx, iz = iz0 + dz; if (ix < 0 || iz < 0 || ix >= nx || iz >= nx) continue;
+      const i = this.grid[ix + iz * nx]; if (i < 0 || this.cut[i] || this.ring[i] >= ringsUnlocked) continue;
+      if ((this.px[i] - cx) ** 2 + (this.pz[i] - cz) ** 2 < R2) return true;
+    }
+    return false;
+  }
+
+  buildBars(scene) {
+    this.bars = [];
+    const bg = new THREE.MeshBasicMaterial({ color: '#3a2816', depthWrite: false });
+    const fg = new THREE.MeshBasicMaterial({ color: '#7be04a', depthWrite: false });
+    const geo = new THREE.PlaneGeometry(1, 1);
+    for (let k = 0; k < 24; k++) {
+      const g = new THREE.Group();
+      const b = new THREE.Mesh(geo, bg); b.scale.set(0.9, 0.16, 1);
+      const f = new THREE.Mesh(geo, fg); f.scale.set(0.84, 0.1, 1); f.position.z = 0.01;
+      g.add(b, f); g.visible = false; g.renderOrder = 5; scene.add(g);
+      this.bars.push({ g, f });
+    }
+  }
+
+  update(dt, camera, px, pz) {
+    // repousse animée
+    if (this.growing.length) {
+      this.growT += dt;
+      const k = Math.min(1, this.growT / 0.55);
+      const e = 1 + 2.2 * Math.pow(k - 1, 3) + 1.2 * Math.pow(k - 1, 2);
+      for (const i of this.growing) this.writeCrop(i, 1, false, Math.max(0.05, e));
+      for (const im of this.meshes) { im.instanceMatrix.clearUpdateRanges(); im.instanceMatrix.needsUpdate = true; }
+      if (this.growFlowers) {
+        for (let i = 0; i < this.N; i++) if (this.flowerInst[i] >= 0) this.flowerMeshes[this.ring[i]][this.kind[i] - 1].setMatrixAt(this.flowerInst[i], this.matrix(i, 1, Math.max(0.05, e)));
+        this.flowerMeshes.forEach(arr => arr.forEach(im => { im.instanceMatrix.clearUpdateRanges(); im.instanceMatrix.needsUpdate = true; }));
+      }
+      if (k >= 1) { this.growing = []; this.growFlowers = false; }
+    }
+    // secteurs trop loin : cachés
+    const cp = camera.position;
+    for (const im of this.meshes) {
+      const s = im.boundingSphere; if (!s) continue;
+      im.visible = Math.hypot(s.center.x - cp.x, s.center.z - cp.z) - s.radius < 300;
+    }
+    // barres de vie des plantes entamées proches
+    let n = 0;
+    if (this.damaged.size) {
+      const near = [];
+      for (const i of this.damaged) { const d = (this.px[i] - px) ** 2 + (this.pz[i] - pz) ** 2; if (d < 196) near.push([d, i]); }
+      near.sort((a, b) => a[0] - b[0]);
+      for (const [, i] of near) {
+        if (n >= this.bars.length) break;
+        const b = this.bars[n++], max = RINGS[this.ring[i]].hp;
+        b.g.visible = true;
+        b.g.position.set(this.px[i], CROP_HEIGHT[this.ring[i]] * this.scl[i] + 0.45, this.pz[i]);
+        b.g.quaternion.copy(camera.quaternion);
+        const k = Math.max(0.02, this.hp[i] / max);
+        b.f.scale.x = 0.84 * k; b.f.position.x = -0.42 * (1 - k);
+      }
+    }
+    for (let k = n; k < this.bars.length; k++) this.bars[k].g.visible = false;
+  }
+}
