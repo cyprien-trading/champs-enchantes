@@ -142,8 +142,8 @@ export const SPIRITS = [
   S('lutin_tournesols', 5, 1, 'Lutin des tournesols', 'drop', '#c99c44', '#ffc21a', ['hatPetal']),
   S('oisillon', 5, 2, 'Oisillon des tournesols', 'round', '#f1e2a2', '#f2a33a', ['wingsBird', 'beak']),
   S('colibri', 5, 3, 'Colibri du tournesol', 'round', '#ffb21f', '#ff5a1f', ['wingsBirdFast', 'beakLong']),
-  S('gardien_soleil', 5, 4, 'Gardien du soleil', 'round', '#ffb300', '#ffe14a', ['raysPetal']),
-  S('geant_tournesols', 5, 5, 'Géant des tournesols', 'round', '#f6c437', '#6b3d17', ['sunFace']),
+  S('gardien_soleil', 5, 5, 'Gardien du soleil', 'round', '#ffb300', '#ffe14a', ['raysPetal']),
+  S('geant_tournesols', 5, 4, 'Géant des tournesols', 'round', '#f6c437', '#6b3d17', ['sunFace']),
 ];
 export const SPIRIT_BY_ID = Object.fromEntries(SPIRITS.map(s => [s.id, s]));
 export const spiritsOfEgg = (e) => SPIRITS.filter(s => s.egg === e);
