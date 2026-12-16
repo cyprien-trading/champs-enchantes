@@ -1,5 +1,5 @@
 // Garde le jeu sur l'iPhone pour qu'il marche sans internet.
-const CACHE = 'champs-enchantes-v1';
+const CACHE = 'champs-enchantes-v2';
 const FILES = [
   './', './index.html', './style.css', './manifest.webmanifest',
   './js/main.js', './js/data.js', './js/save.js', './js/models.js', './js/world.js', './js/plants.js',
@@ -16,6 +16,8 @@ self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim()));
 });
 // Réseau d'abord pour les fichiers du jeu (mises à jour), cache si hors ligne. Cache d'abord pour three.js.
+// « no-cache » : on redemande toujours au serveur si le fichier a changé, pour ne jamais mélanger
+// des fichiers d'une ancienne et d'une nouvelle version après une mise à jour.
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET') return;
   const url = new URL(e.request.url);
@@ -25,6 +27,7 @@ self.addEventListener('fetch', (e) => {
     return;
   }
   if (url.origin !== location.origin) return;
-  e.respondWith(fetch(e.request).then(res => { const copy = res.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); return res; })
+  const fresh = e.request.mode === 'navigate' ? new Request(e.request.url, { cache: 'no-cache' }) : new Request(e.request, { cache: 'no-cache' });
+  e.respondWith(fetch(fresh).then(res => { const copy = res.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); return res; })
     .catch(() => caches.match(e.request, { ignoreSearch: true })));
 });

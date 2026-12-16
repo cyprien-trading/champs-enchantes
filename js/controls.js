@@ -1,4 +1,4 @@
-// Joystick flottant (moitié gauche), caméra au glissé (moitié droite), clavier et souris sur PC.
+// Joystick flottant (moitié gauche) ; moitié droite : doigt posé = on coupe, glissé = caméra. Clavier et souris sur PC (Espace pour couper).
 export class Controls {
   constructor(canvas, uiRoot) {
     this.move = { x: 0, y: 0 };
@@ -52,6 +52,8 @@ export class Controls {
     if (e.pointerId === this.joyId) { this.joyId = null; this.move.x = 0; this.move.y = 0; this.joy.classList.remove('show'); }
     if (e.pointerId === this.camId) this.camId = null;
   }
+  // on coupe tant qu'un doigt est posé sur la moitié droite (ou Espace enfoncé)
+  get cutting() { return this.enabled && (this.camId !== null || this.keys.has('Space')); }
   reset() {
     this.joyId = null; this.camId = null; this.move.x = 0; this.move.y = 0; this.joy.classList.remove('show');
   }

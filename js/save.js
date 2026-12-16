@@ -16,7 +16,7 @@ export function newState() {
     stats: { eggs: 0, cut: 0, flowers: 0, money: 0, rings: 1, shinies: 0, secrets: 0 },
     questTier: { eggs: 0, cut: 0, flowers: 0, money: 0, rings: 0, shinies: 0, secrets: 0 },
     daily: { last: null, streak: 0 },
-    tuto: { step: 0, done: false, moved: false, cammed: false },
+    tuto: { step: 0, done: false, moved: false, cammed: false, cut: false },
     settings: { amb: 0.7, sfx: 0.8 },
     lastCopy: null, lastReminder: null,
   };

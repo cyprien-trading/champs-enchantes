@@ -100,6 +100,13 @@ game.sell = () => {
   if (state.tuto.step === 1) state.tuto.step = 2;
   checkQuests(); ui.refreshContext(); game.save();
 };
+// depuis un champ, sac plein : téléportation au moulin, puis vente
+game.sellFromField = () => {
+  if (state.bagCount <= 0) return;
+  ui.showSellFar(false);
+  game.teleport(-1);
+  setTimeout(() => game.sell(), 280);
+};
 game.buyTool = (i) => {
   const t = TOOLS[i]; if (i !== state.tool + 1 || state.money < t.price) return;
   state.money -= t.price; state.tool = i; equipVisuals(); sound.play('buy');
@@ -281,15 +288,15 @@ const ring1Point = { x: 0, z: FIELD_Z[0] + 9 };
 const stallFront = (s) => ({ x: s.x + Math.sin(s.rot) * 3, z: s.z + Math.cos(s.rot) * 3 });
 function tutorial() {
   const t = state.tuto;
-  ui.hands(playing && !t.moved, playing && !t.cammed);
+  ui.hands(playing && !t.moved, playing && !(t.cammed && t.cut));
   if (controls.moved && !t.moved) { t.moved = true; game.save(); }
   if (controls.cammed && !t.cammed) { t.cammed = true; game.save(); }
   if (t.done || !playing) { W.arrow.visible = false; W.beacon.visible = false; ui.setBanner(null); return; }
   let text = null, target = null;
   const full = state.bagCount >= bagCap();
   switch (t.step) {
-    case 0: if (full) { t.step = 1; break; } text = "Va dans l'herbe du champ 1 et fauche jusqu'à remplir ta poche"; target = ring1Point; break;
-    case 1: text = 'Retourne au moulin et touche Vendre'; target = SELL_POS; break;
+    case 0: if (full) { t.step = 1; break; } text = "Va dans l'herbe du champ 1 et garde le doigt à droite de l'écran pour faucher"; target = ring1Point; break;
+    case 1: text = 'Ta poche est pleine : touche « Vendre » à côté d\'elle'; target = SELL_POS; break;
     case 2:
       if (state.stats.eggs > 0) { t.step = 3; break; }
       if (state.money < EGGS[0].price) { text = 'Fauche et vends encore pour avoir 30 pièces'; target = full ? SELL_POS : ring1Point; }
@@ -314,6 +321,7 @@ function context() {
   if (opener.active) return;
   const nearSell = Math.hypot(player.x - SELL_POS.x, player.z - SELL_POS.z) < SELL_R;
   ui.showSell(nearSell && state.bagCount > 0 && !ui.panelOpen);
+  ui.showSellFar(playing && !nearSell && state.bagCount >= bagCap() && !ui.panelOpen);
   let kind = null, data = null;
   for (let n = 0; n < state.rings; n++) { const e = eggPos(n); if (Math.hypot(player.x - e.x, player.z - e.z) < 3.4) { kind = 'egg'; data = { n }; } }
   // n'importe où le long du mur du prochain champ, ou du bout du monde
@@ -399,6 +407,7 @@ function updateCutting(dt) {
   wasFull = full;
   player.working = Math.max(0, player.working - dt);
   if (full) { hitAcc = 0; return; }
+  if (!controls.cutting) { hitAcc = 0; return; }
   hitAcc += dt;
   const period = 1 / HITS_PER_SECOND;
   while (hitAcc >= period) {
@@ -406,6 +415,7 @@ function updateCutting(dt) {
     const res = fields.hit(cx, cz, force(), cap - state.bagCount, state.rings);
     if (!res.touched) continue;
     player.working = 0.4;
+    if (!state.tuto.cut) state.tuto.cut = true;
     if (cutSoundT <= 0) { sound.play('cut', state.tool); cutSoundT = 0.2; }
     if (res.cut.length === 0) sound.play('hard');
     const mm = moneyMult();

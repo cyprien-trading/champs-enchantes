@@ -108,6 +108,12 @@ html, body {
 }
 .sell.show { display: block; animation: bob 1s ease-in-out infinite; }
 @keyframes bob { 50% { transform: translateX(-50%) translateY(-5px); } }
+.sell-far {
+  position: absolute; top: calc(4px + var(--sat)); left: calc(50% + min(150px, 19vw) + 10px);
+  display: none; padding: 5px 14px; font-size: 17px;
+}
+.sell-far.show { display: block; animation: nudge 1s ease-in-out infinite; }
+@keyframes nudge { 50% { transform: scale(1.08); } }
 
 /* ---------- panneaux ---------- */
 .veil { position: absolute; inset: 0; background: rgba(30, 20, 10, .35); display: none; pointer-events: auto; }
@@ -244,13 +250,13 @@ textarea.code { width: 100%; height: 80px; font-family: monospace; font-size: 11
 .hand.show { display: block; }
 .hand.left { left: 18%; bottom: 22%; animation: dragL 1.6s ease-in-out infinite; }
 .hand.right { right: 22%; bottom: 30%; animation: dragR 1.6s ease-in-out infinite; }
-.hand .lbl { display: block; font-size: 14px; font-weight: 800; background: rgba(255, 248, 230, .95); border: 2px solid var(--ink); border-radius: 10px; padding: 2px 8px; margin-top: 2px; white-space: nowrap; }
+.hand .lbl { display: block; text-align: center; font-size: 14px; font-weight: 800; background: rgba(255, 248, 230, .95); border: 2px solid var(--ink); border-radius: 10px; padding: 2px 8px; margin-top: 2px; white-space: nowrap; }
 @keyframes dragL { 0%, 100% { transform: translate(0, 0); } 50% { transform: translate(30px, -30px); } }
 @keyframes dragR { 0%, 100% { transform: translate(0, 0); } 50% { transform: translate(-60px, 0); } }
 .egg-label.small .n { font-size: 15px; -webkit-text-stroke: 3px var(--ink); }
 .egg-label.small .r { font-size: 12px; }
 .egg-label.small .new, .egg-label.small .rel { font-size: 11px; }
-body.opening .banner, body.opening .hand, body.opening .ctx, body.opening .sell { display: none !important; }
+body.opening .banner, body.opening .hand, body.opening .ctx, body.opening .sell, body.opening .sell-far { display: none !important; }
 /* chances de l'œuf, quand on s'en approche */
 .ctx .odds { display: flex; gap: 5px; flex-wrap: wrap; justify-content: center; max-width: 88vw; }
 .ctx .odd { width: 60px; text-align: center; background: #fff; border: 2px solid var(--ink); border-radius: 10px; padding: 2px 2px 3px; line-height: 1.15; }

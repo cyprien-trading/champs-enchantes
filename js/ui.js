@@ -43,6 +43,8 @@ export class UI {
     // contexte et vente
     this.ctx = h('div', { class: 'ctx pe' }); root.append(this.ctx);
     this.sellBtn = h('button', { class: 'btn gold big sell pe', onclick: () => game.sell() }, 'Vendre'); root.append(this.sellBtn);
+    // sac plein loin du moulin : un bouton à côté de la poche téléporte au moulin et vend
+    this.sellFar = h('button', { class: 'btn gold sell-far pe', onclick: () => game.sellFromField() }, '🪙 Vendre'); root.append(this.sellFar);
     // bannière du tutoriel
     this.bannerTxt = h('span');
     this.banner = h('div', { class: 'banner pe' }, this.bannerTxt, h('button', { class: 'btn grey skip', onclick: () => game.skipTutorial() }, 'Passer'));
@@ -50,7 +52,7 @@ export class UI {
     this.toasts = h('div', { class: 'toasts' }); root.append(this.toasts);
     // mains d'aide
     this.handL = h('div', { class: 'hand left' }, '👆', h('span', { class: 'lbl' }, 'Glisse pour marcher'));
-    this.handR = h('div', { class: 'hand right' }, '👆', h('span', { class: 'lbl' }, 'Glisse pour tourner la caméra'));
+    this.handR = h('div', { class: 'hand right' }, '👆', h('span', { class: 'lbl' }, 'Appuie pour couper', h('br', {}), 'Glisse pour tourner'));
     root.append(this.handL, this.handR);
     // œufs
     this.eggLabels = h('div', { class: 'egg-labels' }); root.append(this.eggLabels);
@@ -92,6 +94,7 @@ export class UI {
   hands(l, r) { this.handL.classList.toggle('show', l); this.handR.classList.toggle('show', r); }
   pulseSpirits(on) { this.btnSpirits.classList.toggle('pulse', on); }
   showSell(on) { this.sellBtn.classList.toggle('show', on); }
+  showSellFar(on) { this.sellFar.classList.toggle('show', on); }
   flash() { this.flashEl.classList.add('on'); setTimeout(() => this.flashEl.classList.remove('on'), 200); }
   toast(text) {
     const t = h('div', { class: 'toast' }, text); this.toasts.append(t);

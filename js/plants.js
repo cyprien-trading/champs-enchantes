@@ -73,7 +73,7 @@ export class Fields {
     // elles brillent un peu d'elles-mêmes (couleur de la fleur ajoutée en lumière)
     const fmat = new THREE.MeshToonMaterial({ color: '#ffffff', vertexColors: true, gradientMap: gradient(), side: THREE.DoubleSide });
     fmat.onBeforeCompile = (sh) => {
-      sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += vColor.rgb * 0.45;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += vColor.rgb * 0.22;');
     };
     this.flowerMeshes = RINGS.map((ring, i) => ring.flowers.map((key, slot) => {
       const cap = Math.ceil(this.ringCount[i] * FLOWER_CHANCES[slot] * 2.2) + 12;
@@ -84,10 +84,19 @@ export class Fields {
     }));
     // un halo lumineux qui pulse au-dessus de chaque fleur, visible de loin
     this.flowerPt = new Int32Array(N).fill(-1);
-    this.glowMat = new THREE.PointsMaterial({ size: 3.4, map: glowTexture(), vertexColors: true, transparent: true, opacity: 0.9,
+    // le halo s'efface quand on est près (on voit la fleur), et sert de repère de loin
+    this.glowMat = new THREE.PointsMaterial({ size: 2.6, map: glowTexture(), vertexColors: true, transparent: true, opacity: 0.6,
       blending: THREE.AdditiveBlending, depthWrite: false });
-    this.starMat = new THREE.PointsMaterial({ size: 1.5, map: starTexture(), color: '#fffbe0', transparent: true, opacity: 1,
+    this.glowMat.onBeforeCompile = (sh) => {
+      sh.vertexShader = 'varying float vFade;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n  vFade = smoothstep(14.0, 30.0, -mvPosition.z);');
+      sh.fragmentShader = 'varying float vFade;\n' + sh.fragmentShader.replace('#include <map_particle_fragment>', '#include <map_particle_fragment>\n  diffuseColor.a *= vFade;');
+    };
+    // une petite étoile qui scintille, au-dessus de la fleur (pas devant)
+    this.starMat = new THREE.PointsMaterial({ size: 0.9, map: starTexture(), color: '#fffbe0', transparent: true, opacity: 0.85,
       blending: THREE.AdditiveBlending, depthWrite: false });
+    this.starMat.onBeforeCompile = (sh) => {
+      sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  transformed.y += 0.75;');
+    };
     this.glows = RINGS.map((ring, i) => {
       const cap = this.flowerMeshes[i].reduce((a, im) => a + im.instanceMatrix.count, 0);
       const g = new THREE.BufferGeometry();
@@ -243,12 +252,12 @@ export class Fields {
         for (let i = 0; i < this.N; i++) if (this.flowerInst[i] >= 0) this.flowerMeshes[this.ring[i]][this.kind[i] - 1].setMatrixAt(this.flowerInst[i], this.matrix(i, 1, Math.max(0.05, e)));
         this.flowerMeshes.forEach(arr => arr.forEach(im => { im.instanceMatrix.clearUpdateRanges(); im.instanceMatrix.needsUpdate = true; }));
       }
-      if (this.growFlowers) { this.glowMat.opacity = 0.9 * k; this.starMat.opacity = k; }
+      if (this.growFlowers) { this.glowMat.opacity = 0.6 * k; this.starMat.opacity = 0.85 * k; }
       if (k >= 1) { this.growing = []; this.growFlowers = false; }
     }
     this.glowT += dt;
-    this.glowMat.size = 3.4 * (1 + 0.18 * Math.sin(this.glowT * 3.2));
-    this.starMat.size = 1.5 * (0.55 + 0.45 * Math.abs(Math.sin(this.glowT * 2.1)));
+    this.glowMat.size = 2.6 * (1 + 0.15 * Math.sin(this.glowT * 3.2));
+    this.starMat.size = 0.9 * (0.4 + 0.6 * Math.abs(Math.sin(this.glowT * 2.1)));
     this.glows.forEach((pts, ring) => { pts.visible = ring < rings; });
     // carrés trop loin, et champs encore fermés derrière leur mur : cachés
     const cp = camera.position;
