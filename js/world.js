@@ -1,7 +1,8 @@
 // Le monde 1 : ciel, sol, place du moulin, échoppes, champs en ligne derrière des murs, œufs, décor.
 import * as THREE from 'three';
 import { RINGS, EGGS, BARRIER_PRICES, PLAZA_R, PLAZA_HALF, PLAZA_BACK, FIELD_W, FIELD_Z, WALL_H, SELL_POS, fmt } from './data.js';
-import { G, toon, mesh, outline, textSprite, textTexture, buildEgg, glowTexture, animateSpirit } from './models.js';
+import { G, toon, mesh, outline, textSprite, textTexture, glowTexture, animateSpirit } from './models.js';
+import { buildEggDisplay } from './oeufs3d.js';
 
 // Les portes sont toutes alignées au milieu des champs (x = 0) ; la porte n est à l'entrée du champ n.
 export function gatePos(n, extra = 0) { return { x: 0, z: FIELD_Z[n] + extra }; }
@@ -303,15 +304,12 @@ export function buildWorld(scene) {
     // œuf sur son socle, juste après l'entrée du champ
     const ep = eggPos(n);
     const socle = new THREE.Group(); socle.position.set(ep.x, 0, ep.z); scene.add(socle);
-    socle.add(outline(mesh(G.cyl(0.9, 1.05, 0.6, 16), toon('#b9b2a6'), [0, 0.3, 0]), 0.05));
-    socle.add(mesh(G.cyl(0.95, 0.95, 0.08, 16), toon('#d8d2c6'), [0, 0.62, 0]));
-    const egg = buildEgg(EGGS[n], n); egg.position.set(0, 1.35, 0); egg.scale.multiplyScalar(1.4); socle.add(egg);
-    const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: EGGS[n].colors[0], transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false }));
-    glow.scale.setScalar(3.2); glow.position.y = 1.35; socle.add(glow);
+    const display = buildEggDisplay(1, n); socle.add(display);
     const label = textSprite([EGGS[n].name, `${fmt(EGGS[n].price)} pièces`], 3.8, { size: 56, colors: ['#ffffff', '#ffe07a'] });
-    label.position.y = 3.2; socle.add(label);
-    W.eggs[n] = { group: socle, egg, pos: ep };
-    W.anims.push((t) => { egg.rotation.y = t * 0.6; egg.position.y = 1.35 + Math.sin(t * 2 + n) * 0.12; });
+    label.position.y = 3.5; socle.add(label);
+    W.eggs[n] = { group: socle, pos: ep };
+    // l'œuf n'est dessiné que de près (son nom se voit de loin) : il a beaucoup de détails
+    W.anims.push((t, px, pz) => { display.visible = Math.hypot(px - ep.x, pz - ep.z) < 75; if (socle.visible && display.visible) display.userData.update(t + n); });
   });
   // le bout du monde 1
   buildWall(FIELD_Z[6], ['Monde 2', 'bientôt']);
@@ -366,8 +364,8 @@ export function buildWorld(scene) {
   }
 
   W.particles = new Particles(scene);
-  W.update = (dt, t) => {
-    for (const f of W.anims) f(t);
+  W.update = (dt, t, px = 0, pz = 0) => {
+    for (const f of W.anims) f(t, px, pz);
     W.sellRing.material.opacity = 0.6 + Math.sin(t * 3) * 0.25;
     for (const cl of W.clouds) { cl.position.x += dt * 1.2; if (cl.position.x > 360) cl.position.x = -360; }
     for (const n in W.walls) {

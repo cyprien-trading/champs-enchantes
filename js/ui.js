@@ -1,6 +1,7 @@
 // Interface : HUD, boutons, panneaux (boutiques, esprits, index, quêtes, téléportation, réglages), textes flottants.
 import { TOOLS, BAGS, EGGS, RINGS, RARITIES, GEM_SHOP, MULTI_COUNTS, QUESTS, DAILY, SPIRITS, SPIRIT_BY_ID, spiritBonus, eggOdds, questReward, fmt, fmtMult, fmtPct, spiritsOfEgg } from './data.js';
-import { thumbnail, buildSpirit, buildTool, buildBag } from './models.js';
+import { thumbnail, buildTool, buildBag } from './models.js';
+import { buildSpirit } from './forms.js';
 import * as THREE from 'three';
 
 function h(tag, attrs = {}, ...kids) {

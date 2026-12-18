@@ -1,7 +1,9 @@
 // L'ouverture d'un œuf, au centre de l'écran, avec des effets qui grandissent avec la rareté.
 import * as THREE from 'three';
-import { EGGS } from './data.js';
-import { buildEgg, buildSpirit, animateSpirit } from './models.js';
+import { animateSpirit } from './models.js';
+import { buildSpirit } from './forms.js';
+import { buildEggArt } from './oeufs3d.js';
+import { PX } from './cultures.js';
 
 function raysTexture() {
   const c = document.createElement('canvas'); c.width = c.height = 256;
@@ -35,6 +37,7 @@ export class EggOpener {
     ui.eggTap.addEventListener('pointerdown', () => { if (this.active && this.best < 5) this.tapped = true; });   // toucher l'écran accélère
   }
   render(renderer) {
+    PX.value = renderer.domElement.height / 2 / Math.tan(THREE.MathUtils.degToRad(this.cam.fov / 2));   // taille des étincelles
     renderer.clearDepth(); renderer.render(this.back, this.cam);
     renderer.clearDepth(); renderer.render(this.scene, this.cam);
   }
@@ -54,12 +57,12 @@ export class EggOpener {
         let x, y;
         if (n <= 5) { const sp = Math.min(3.2, (halfW * 1.45) / Math.max(1, n - 1)); x = (i - (n - 1) / 2) * sp; y = 0.25; }
         else { const row = i < 4 ? 0 : 1, col = i % 4; x = (col - 1.5) * Math.min(2.6, halfW * 0.42); y = row ? -1.35 : 1.0; }
-        const egg = buildEgg(EGGS[eggIndex], eggIndex); egg.scale.multiplyScalar(2.2 * k); egg.position.set(x, y, 0); egg.visible = false;
+        const egg = buildEggArt(1, eggIndex); egg.scale.setScalar(2.2 * k); egg.position.set(x, y, 0); egg.visible = false;
         const spirit = buildSpirit(r.def, r.shiny);
         const ss = 2.0 * k * (r.def.r === 5 ? 1.45 : 1);
         spirit.position.set(x, y, 0); spirit.visible = false; spirit.userData.s = ss;
         this.scene.add(egg, spirit);
-        this.items.push({ ...r, egg, spirit, x, y, k, base: egg.scale.x });
+        this.items.push({ ...r, egg, spirit, x, y, k, base: 2.2 * k });
       });
       // les rayons derrière le plus rare
       const top = this.items.reduce((a, b) => (b.def.r > a.def.r ? b : a));
@@ -99,16 +102,16 @@ export class EggOpener {
     this.dimMat.opacity = Math.min(darkTarget, t * 3) * (t > T.total - T.fade ? Math.max(0, (T.total - t) / T.fade) : 1);
     const tShake = t - T.appear, tBurst = tShake - T.shake, tHold = tBurst - T.burst;
     for (const it of this.items) {
+      if (it.egg.visible) it.egg.traverse(o => { if (o.userData.idle) o.userData.idle(time); });   // flammes, lucioles…
       if (t < T.appear) {
         it.egg.visible = true;
         const k = t / T.appear; it.egg.scale.setScalar(it.base * (0.2 + 0.8 * (1 + 2.5 * Math.pow(k - 1, 3) + 1.5 * Math.pow(k - 1, 2))));
-        it.egg.scale.y *= 1.12 / 0.85;
       } else if (tShake < T.shake) {
         const k = tShake / T.shake;
         const amp = (secret ? 0.35 : 0.22) * k * k;
         it.egg.rotation.z = Math.sin(tShake * (secret ? 30 : 38)) * amp;
         const grow = secret && it.def.r === 5 ? 1 + k * 0.9 : 1 + k * 0.08;
-        it.egg.scale.set(it.base * grow, it.base * grow * 1.32, it.base * grow);
+        it.egg.scale.setScalar(it.base * grow);
         it.egg.position.y = it.y + Math.abs(Math.sin(tShake * 9)) * 0.08 * k;
       } else if (tBurst < T.burst) {
         it.egg.visible = false;

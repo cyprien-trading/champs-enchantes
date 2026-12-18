@@ -1,4 +1,5 @@
 // Toutes les données du monde 1 (la Prairie), d'après conception.md.
+import { WORLD_EGGS, spiritName, eggChances } from './oeufs.js';
 
 export const RARITIES = [
   { name: 'Commun', chance: 0.70, mult: 1 },
@@ -89,62 +90,12 @@ export const EGGS = [
   { name: 'Œuf de tournesol', price: 27e6, base: 3.20, colors: ['#ffd23a', '#7a4a1c'] },
 ];
 
-// Les 46 esprits de la Prairie. r = rareté (0 commun … 5 secret).
-// shape : round, drop, cloud, swirl, seed. parts : détails qui font deviner l'animal ou la plante.
-const S = (id, egg, r, name, shape, color, color2, parts) => ({ id, egg, r, name, shape, color, color2, parts });
-export const SPIRITS = [
-  S('follet_herbes', 0, 0, 'Follet des herbes', 'round', '#a9d488', '#5fae3e', ['grassHair']),
-  S('esprit_motte', 0, 0, 'Esprit de la motte', 'round', '#8d6c4a', '#5fae3e', ['grassBack']),
-  S('lutin_pelouses', 0, 1, 'Lutin des pelouses', 'drop', '#96b48c', '#6ea860', ['earsPointy']),
-  S('esprit_rosee', 0, 1, 'Esprit de la rosée', 'drop', '#8fcbbd', '#d8fbff', ['dew']),
-  S('lievre_herbes', 0, 2, 'Lièvre des herbes', 'round', '#acd98e', '#78b85a', ['earsLong']),
-  S('fee_herbes_folles', 0, 3, 'Fée des herbes folles', 'round', '#3fe85a', '#c8ffb0', ['wingsClear', 'grassHair']),
-  S('licorne_pres', 0, 4, 'Licorne des prés', 'round', '#f6fff7', '#14d06a', ['horn', 'mane']),
-
-  S('esprit_paille', 1, 0, 'Esprit de la paille', 'round', '#d8c27e', '#e8d48a', ['straws']),
-  S('mulot_bles', 1, 0, 'Mulot des blés', 'round', '#c7a46e', '#e7b9a5', ['earsRound', 'tailThin']),
-  S('lutin_moissons', 1, 1, 'Lutin des moissons', 'drop', '#d4c4a2', '#e2c46a', ['hatStraw']),
-  S('follet_ble', 1, 1, 'Follet du blé', 'round', '#e6d9a4', '#d9b04a', ['wheatTop']),
-  S('epouvantail', 1, 2, "Esprit de l'épouvantail", 'round', '#b79b6c', '#c9a64a', ['hatHoled', 'patches']),
-  S('faisan_bles', 1, 3, 'Faisan des blés', 'round', '#f0a829', '#c4561a', ['tailFan', 'beak']),
-  S('gardien_moissons', 1, 4, 'Gardien des moissons', 'round', '#ffd43a', '#ffb000', ['maneWheat', 'grainLights']),
-  S('geant_bles', 1, 5, 'Géant des blés', 'round', '#ffcf2e', '#ffaa00', ['crownWheat', 'grainLights']),
-
-  S('follet_trefle', 2, 0, 'Follet du trèfle', 'round', '#a3d68e', '#4caf50', ['cloverTop']),
-  S('escargot_trefle', 2, 0, 'Escargot du trèfle', 'round', '#8fae6c', '#5f9a3c', ['shellLeaf', 'antennae']),
-  S('lutin_porte_bonheur', 2, 1, 'Lutin porte-bonheur', 'drop', '#7fbf6c', '#2e9a3e', ['hatLeaf']),
-  S('abeille_trefle', 2, 1, 'Abeille du trèfle', 'round', '#c9a252', '#ffffff', ['wingsPetal', 'stripes']),
-  S('lapin_trefle', 2, 2, 'Lapin du trèfle', 'round', '#c8e4b4', '#3faa4a', ['earsLong', 'cloverForehead']),
-  S('fee_quatre_feuilles', 2, 3, 'Fée à quatre feuilles', 'round', '#22dd7a', '#7dffb0', ['wingsClover4']),
-  S('gardien_chance', 2, 4, 'Gardien de la chance', 'round', '#0fcf63', '#ffd23a', ['cloverHalo']),
-  S('colosse_trefle', 2, 5, 'Colosse du trèfle', 'round', '#28b04c', '#ffd23a', ['clovers', 'goldClover']),
-
-  S('esprit_parfum', 3, 0, 'Esprit du parfum', 'cloud', '#cdbce6', '#e9ddff', []),
-  S('papillon_lavande', 3, 0, 'Papillon de lavande', 'round', '#aaa0b4', '#b9a4e0', ['wingsButterfly', 'antennae']),
-  S('lutin_lavandins', 3, 1, 'Lutin des lavandins', 'drop', '#9481ab', '#b08a52', ['basket']),
-  S('follet_lavande', 3, 1, 'Follet de la lavande', 'round', '#c9b6de', '#8e62d0', ['lavenderSprig']),
-  S('herisson_lavande', 3, 2, 'Hérisson de lavande', 'round', '#a993c2', '#8a5fd6', ['spikes']),
-  S('paon_lavande', 3, 3, 'Paon de lavande', 'round', '#8a4ff0', '#19d6c6', ['tailFanLavender', 'crest']),
-  S('cygne_mauves', 3, 4, 'Cygne des champs mauves', 'round', '#b464ff', '#e2c4ff', ['wingsFlower', 'beak']),
-
-  S('esprit_brise', 4, 0, 'Esprit de la brise', 'swirl', '#cfe6bb', '#ffffff', ['windSwirl']),
-  S('grillon', 4, 0, 'Grillon des herbes hautes', 'round', '#8c9c4e', '#5c6c2e', ['antennaeLong']),
-  S('follet_herbes_hautes', 4, 1, 'Follet des herbes hautes', 'round', '#bdd174', '#8fae3a', ['longStrands']),
-  S('renardeau', 4, 1, 'Renardeau des herbes hautes', 'round', '#c97d4e', '#fff2e0', ['earsPointy', 'tailBushy']),
-  S('faon', 4, 2, 'Faon des herbes hautes', 'round', '#d9c59c', '#7fb85a', ['earsSmall', 'spots']),
-  S('fee_orchidee', 4, 3, "Fée de l'orchidée sauvage", 'round', '#ff5cb4', '#ffd0ec', ['wingsPetal']),
-  S('cerf_prairie', 4, 4, 'Cerf de la prairie', 'round', '#16d673', '#ff8fd0', ['antlers']),
-  S('geant_herbes_hautes', 4, 5, 'Géant des herbes hautes', 'round', '#93c444', '#ffd23a', ['tallGrass', 'goldenEyes']),
-
-  S('esprit_graine', 5, 0, 'Esprit de la graine', 'seed', '#7d5c3c', '#e8dcc0', ['stripes']),
-  S('follet_tournesol', 5, 0, 'Follet du tournesol', 'round', '#d6b046', '#ffc21a', ['flowerTop']),
-  S('ecureuil', 5, 1, 'Écureuil des tournesols', 'round', '#ba8c5c', '#d8a874', ['cheeks', 'tailBushy', 'earsSmall']),
-  S('lutin_tournesols', 5, 1, 'Lutin des tournesols', 'drop', '#c99c44', '#ffc21a', ['hatPetal']),
-  S('oisillon', 5, 2, 'Oisillon des tournesols', 'round', '#f1e2a2', '#f2a33a', ['wingsBird', 'beak']),
-  S('colibri', 5, 3, 'Colibri du tournesol', 'round', '#ffb21f', '#ff5a1f', ['wingsBirdFast', 'beakLong']),
-  S('gardien_soleil', 5, 5, 'Gardien du soleil', 'round', '#ffb300', '#ffe14a', ['raysPetal']),
-  S('geant_tournesols', 5, 4, 'Géant des tournesols', 'round', '#f6c437', '#6b3d17', ['sunFace']),
-];
+// Les esprits de la Prairie, refaits le 18 décembre 2026 : des formes dans les styles du monde 1,
+// Normal (champs 1 et 2), Nature (champs 3 et 4) et Fleuri (champs 5 et 6). La liste vient de oeufs.js.
+// r = rareté (0 commun … 5 secret, un géant).
+const PRAIRIE = WORLD_EGGS.find(w => w.n === 1);
+export const SPIRITS = PRAIRIE.eggs.flatMap((e, egg) => e.spirits.map(([form, r]) =>
+  ({ id: `${form}_${e.style}`, egg, r, form, style: e.style, name: spiritName(form, e.style, r) })));
 export const SPIRIT_BY_ID = Object.fromEntries(SPIRITS.map(s => [s.id, s]));
 export const spiritsOfEgg = (e) => SPIRITS.filter(s => s.egg === e);
 
@@ -152,18 +103,10 @@ export function spiritBonus(def, shiny) {
   return EGGS[def.egg].base * RARITIES[def.r].mult * (shiny ? SHINY_MULT : 1);
 }
 
-// Chances de chaque esprit d'un œuf
+// Chances de chaque esprit d'un œuf : celle d'une rareté absente revient aux communs
 export function eggOdds(e) {
-  const list = spiritsOfEgg(e);
-  const hasSecret = list.some(s => s.r === 5);
-  const out = [];
-  for (const s of list) {
-    const same = list.filter(o => o.r === s.r).length;
-    let ch = RARITIES[s.r].chance;
-    if (!hasSecret && s.r === 0) ch += RARITIES[5].chance;
-    out.push({ def: s, p: ch / same });
-  }
-  return out;
+  const list = spiritsOfEgg(e), p = eggChances(list.map(d => [d.form, d.r]));
+  return list.map((def, i) => ({ def, p: p[i] }));
 }
 
 // Boutique à gemmes

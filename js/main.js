@@ -5,7 +5,9 @@ import { RINGS, TOOLS, BAGS, EGGS, BARRIER_PRICES, FLOWER_MULTS, FLOWERS, GEM_SH
 import { loadState, saveState, clearSave, exportCode, importCode, todayStr, yesterdayStr } from './save.js';
 import { buildWorld, openRing, hideLocked, gatePos, eggPos, zoneAt, TOOL_STALL, GEM_STALL } from './world.js';
 import { Fields } from './plants.js';
-import { buildPlayer, buildTool, buildBag, buildSpirit, animateSpirit, CROP_HEIGHT } from './models.js';
+import { buildPlayer, buildTool, buildBag, animateSpirit, CROP_HEIGHT } from './models.js';
+import { buildSpirit } from './forms.js';
+import { PX } from './cultures.js';
 import { Controls } from './controls.js';
 import { Sound } from './audio.js';
 import { UI } from './ui.js';
@@ -493,7 +495,7 @@ function frame() {
   updateCutting(dt);
   updateFollowers(dt);
   updateCamera(dt);
-  W.update(dt, time);
+  W.update(dt, time, player.x, player.z);
   W.sky.position.copy(camera.position);
   fields.update(dt, camera, player.x, player.z, state.rings);
   opener.update(dt, time);
@@ -506,6 +508,7 @@ function frame() {
   saveTimer += dt;
   if (saveTimer > 10) { saveTimer = 0; game.save(); }
   renderer.clear();
+  PX.value = renderer.domElement.height / 2 / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));   // taille des étincelles des œufs
   renderer.render(scene, camera);
   if (opener.active) opener.render(renderer);
   requestAnimationFrame(frame);
