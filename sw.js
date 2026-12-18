@@ -1,5 +1,5 @@
 // Garde le jeu sur l'iPhone pour qu'il marche sans internet.
-const CACHE = 'champs-enchantes-v3';
+const CACHE = 'champs-enchantes-v4';
 const FILES = [
   './', './index.html', './style.css', './manifest.webmanifest',
   './js/main.js', './js/data.js', './js/save.js', './js/models.js', './js/world.js', './js/plants.js',

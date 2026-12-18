@@ -3,13 +3,14 @@ import { WORLD_EGGS, spiritName, eggChances } from './oeufs.js';
 
 export const RARITIES = [
   { name: 'Commun', chance: 0.70, mult: 1 },
-  { name: 'Peu commun', chance: 0.20, mult: 1.5 },
-  { name: 'Rare', chance: 0.07, mult: 2.5 },
-  { name: 'Épique', chance: 0.025, mult: 4 },
-  { name: 'Légendaire', chance: 0.0049, mult: 8 },
-  { name: 'Secret', chance: 0.0001, mult: 25 },
+  { name: 'Peu commun', chance: 0.20, mult: 1.2 },
+  { name: 'Rare', chance: 0.07, mult: 1.4 },
+  { name: 'Épique', chance: 0.025, mult: 2 },
+  { name: 'Légendaire', chance: 0.0049, mult: 5 },
+  { name: 'Secret', chance: 0.0001, mult: 20 },
 ];
-export const SHINY_MULT = 3;
+// Multiplicateurs de rareté et brillant ×2 : comme Mining Simulator 2 (décidé le 18 décembre 2026)
+export const SHINY_MULT = 2;
 
 // Dimensions (mètres). Les six champs se suivent en ligne droite depuis le moulin (vers +z).
 export const PLAZA_R = 24;                 // rayon de la place pavée autour du moulin
@@ -47,47 +48,48 @@ export const FLOWERS = {
 export const FLOWER_CHANCES = [1 / 100, 1 / 250, 1 / 500];
 export const FLOWER_MULTS = [50, 125, 250];
 
-// Champs et cultures
+// Champs et cultures : points de vie de Mining Simulator 2 (6 de ses 14 niveaux), 1 pièce par point de vie
 export const RINGS = [
   { crop: 'Herbe', cropKey: 'herbe', value: 1, hp: 1, ground: '#7cc456', flowers: ['paquerette', 'pissenlit', 'boutondor'], egg: 'Œuf d\'herbe' },
-  { crop: 'Blé', cropKey: 'ble', value: 5, hp: 5, ground: '#b8b45a', flowers: ['boutondor', 'coquelicot', 'bleuet'], egg: 'Œuf de blé' },
-  { crop: 'Trèfle', cropKey: 'trefle', value: 25, hp: 25, ground: '#5fae4a', flowers: ['bleuet', 'trefle4', 'myosotis'], egg: 'Œuf de trèfle' },
-  { crop: 'Lavande', cropKey: 'lavande', value: 125, hp: 125, ground: '#7f9f5c', flowers: ['myosotis', 'lavandeblanche', 'violette'], egg: 'Œuf de lavande' },
-  { crop: 'Herbes hautes', cropKey: 'hautes', value: 625, hp: 625, ground: '#94b04c', flowers: ['violette', 'orchidee', 'pivoine'], egg: 'Œuf des herbes hautes' },
-  { crop: 'Tournesols', cropKey: 'tournesol', value: 3125, hp: 3125, ground: '#8aa043', flowers: ['pivoine', 'tournesolgeant', 'rosedespres'], egg: 'Œuf de tournesol' },
+  { crop: 'Blé', cropKey: 'ble', value: 15, hp: 15, ground: '#b8b45a', flowers: ['boutondor', 'coquelicot', 'bleuet'], egg: 'Œuf de blé' },
+  { crop: 'Trèfle', cropKey: 'trefle', value: 85, hp: 85, ground: '#5fae4a', flowers: ['bleuet', 'trefle4', 'myosotis'], egg: 'Œuf de trèfle' },
+  { crop: 'Lavande', cropKey: 'lavande', value: 360, hp: 360, ground: '#7f9f5c', flowers: ['myosotis', 'lavandeblanche', 'violette'], egg: 'Œuf de lavande' },
+  { crop: 'Herbes hautes', cropKey: 'hautes', value: 2000, hp: 2000, ground: '#94b04c', flowers: ['violette', 'orchidee', 'pivoine'], egg: 'Œuf des herbes hautes' },
+  { crop: 'Tournesols', cropKey: 'tournesol', value: 10000, hp: 10000, ground: '#8aa043', flowers: ['pivoine', 'tournesolgeant', 'rosedespres'], egg: 'Œuf de tournesol' },
 ];
-export const BARRIER_PRICES = [0, 1000, 75000, 1e6, 11e6, 250e6];   // champ 2 : 6 000 divisé par 6
+// Prix réglés par la simulation du 18 décembre 2026 (environ 3 heures, un achat toutes les 5 à 10 minutes)
+export const BARRIER_PRICES = [0, 3000, 120000, 2e6, 15e6, 200e6];
 
-// Tous les prix des outils et des sacs ont été divisés par 10 le 16 décembre 2026.
+// Force = puissance des pioches de Mining Simulator 2 ; prix réglés par la simulation du 18 décembre 2026.
 export const TOOLS = [
   { key: 'ciseaux', name: 'Ciseaux de jardin', force: 1, money: 1, price: 0 },
-  { key: 'faucille', name: 'Faucille', force: 3, money: 1.25, price: 400 },
-  { key: 'serpe', name: 'Serpe', force: 8, money: 1.5, price: 4500 },
-  { key: 'faux', name: 'Faux', force: 20, money: 2, price: 40000 },
-  { key: 'tondeuse', name: 'Tondeuse à main', force: 50, money: 2.5, price: 80000 },
-  { key: 'moteur', name: 'Tondeuse à moteur', force: 130, money: 3, price: 650000 },
-  { key: 'debroussailleuse', name: 'Débroussailleuse', force: 320, money: 4, price: 6e6 },
-  { key: 'tracteur', name: 'Tracteur-tondeuse', force: 800, money: 5, price: 15e6 },
+  { key: 'faucille', name: 'Faucille', force: 4, money: 1.25, price: 1200 },
+  { key: 'serpe', name: 'Serpe', force: 12, money: 1.5, price: 50000 },
+  { key: 'faux', name: 'Faux', force: 30, money: 2, price: 400000 },
+  { key: 'tondeuse', name: 'Tondeuse à main', force: 65, money: 2.5, price: 1.5e6 },
+  { key: 'moteur', name: 'Tondeuse à moteur', force: 165, money: 3, price: 10e6 },
+  { key: 'debroussailleuse', name: 'Débroussailleuse', force: 320, money: 4, price: 70e6 },
+  { key: 'tracteur', name: 'Tracteur-tondeuse', force: 675, money: 5, price: 150e6 },
 ];
 
 export const BAGS = [
   { key: 'poche', name: 'Poche', cap: 10, price: 0 },
-  { key: 'sacoche', name: 'Sacoche', cap: 25, price: 150 },
-  { key: 'panier', name: 'Panier', cap: 50, price: 3000 },
-  { key: 'toile', name: 'Sac de toile', cap: 100, price: 5500 },
-  { key: 'hotte', name: 'Hotte', cap: 200, price: 60000 },
-  { key: 'jute', name: 'Grand sac de jute', cap: 400, price: 500000 },
-  { key: 'tonneau', name: 'Tonneau à bretelles', cap: 800, price: 900000 },
-  { key: 'silo', name: 'Silo à dos', cap: 1600, price: 8.5e6 },
+  { key: 'sacoche', name: 'Sacoche', cap: 25, price: 500 },
+  { key: 'panier', name: 'Panier', cap: 50, price: 2000 },
+  { key: 'toile', name: 'Sac de toile', cap: 100, price: 90000 },
+  { key: 'hotte', name: 'Hotte', cap: 200, price: 1.2e6 },
+  { key: 'jute', name: 'Grand sac de jute', cap: 400, price: 9e6 },
+  { key: 'tonneau', name: 'Tonneau à bretelles', cap: 800, price: 60e6 },
+  { key: 'silo', name: 'Silo à dos', cap: 1600, price: 150e6 },
 ];
 
 export const EGGS = [
-  { name: "Œuf d'herbe", price: 30, base: 0.10, colors: ['#8fdc6a', '#4f9e34'] },
-  { name: 'Œuf de blé', price: 1000, base: 0.20, colors: ['#f2d36a', '#c98f26'] },
-  { name: 'Œuf de trèfle', price: 11000, base: 0.40, colors: ['#6fd47a', '#ffffff'] },
-  { name: 'Œuf de lavande', price: 150000, base: 0.80, colors: ['#b79be6', '#6f4fb0'] },
-  { name: 'Œuf des herbes hautes', price: 1.7e6, base: 1.60, colors: ['#c7dc6a', '#6f8f2a'] },
-  { name: 'Œuf de tournesol', price: 27e6, base: 3.20, colors: ['#ffd23a', '#7a4a1c'] },
+  { name: "Œuf d'herbe", price: 70, base: 0.05, colors: ['#8fdc6a', '#4f9e34'] },
+  { name: 'Œuf de blé', price: 1500, base: 0.10, colors: ['#f2d36a', '#c98f26'] },
+  { name: 'Œuf de trèfle', price: 20000, base: 0.15, colors: ['#6fd47a', '#ffffff'] },
+  { name: 'Œuf de lavande', price: 120000, base: 0.25, colors: ['#b79be6', '#6f4fb0'] },
+  { name: 'Œuf des herbes hautes', price: 1.5e6, base: 0.40, colors: ['#c7dc6a', '#6f8f2a'] },
+  { name: 'Œuf de tournesol', price: 20e6, base: 0.60, colors: ['#ffd23a', '#7a4a1c'] },
 ];
 
 // Les esprits de la Prairie, refaits le 18 décembre 2026 : des formes dans les styles du monde 1,
