@@ -1,12 +1,13 @@
 // État de la partie et sauvegarde (sur l'iPhone, plus un code de secours).
-import { SPIRITS, SPIRIT_BY_ID } from './data.js';
+import { SPIRITS, SPIRIT_BY_ID, WORLDS } from './data.js';
 const KEY = 'champs-enchantes-v1';
 
 export function newState() {
   return {
     v: 1,
-    money: 0, gems: 0,
-    rings: 1,          // nombre d'anneaux débloqués
+    gems: 0,
+    world: 1,          // le monde où l'on se trouve
+    worlds: { 1: { money: 0, rings: 1 } },   // par monde ouvert : l'argent (chacun a sa monnaie) et le nombre de champs débloqués
     tool: 0, bag: 0,
     bagCount: 0, bagValue: 0,
     spirits: [],       // { uid, id, shiny }
@@ -20,6 +21,7 @@ export function newState() {
     tuto: { step: 0, done: false, moved: false, cammed: false, cut: false },
     settings: { amb: 0.7, sfx: 0.8 },
     lastCopy: null, lastReminder: null,
+    seen: { 1: true },   // mondes déjà visités (le message d'accueil n'est montré qu'une fois)
   };
 }
 
@@ -37,7 +39,7 @@ const OLD = {
 const OLD_TO_NEW = (() => {
   const out = {}, seen = {};
   for (const [id, [e, r]] of Object.entries(OLD)) {
-    const list = SPIRITS.filter(d => d.egg === e);
+    const list = SPIRITS.filter(d => d.world === 1 && d.egg === e);
     const order = [0, 1, 2, 3, 4, 5].map(k => r + k).filter(x => x <= 5)
       .concat([1, 2, 3, 4, 5].map(k => r - k).filter(x => x >= 0));
     const to = order.find(x => list.some(d => d.r === x)), same = list.filter(d => d.r === to);
@@ -70,12 +72,27 @@ function merge(base, saved) {
   return base;
 }
 
+// Avant les mondes (jusqu'au 18 décembre 2026), l'argent et les champs étaient rangés directement dans la partie.
+function toWorlds(saved) {
+  if (!saved.worlds) saved.worlds = { 1: { money: saved.money || 0, rings: saved.rings || 1 } };
+  delete saved.money; delete saved.rings;
+  if (!saved.worlds[saved.world] || !WORLDS[saved.world]) saved.world = 1;
+  return saved;
+}
+// state.money et state.rings sont ceux du monde où l'on se trouve (ils ne sont pas écrits en double dans la sauvegarde)
+function bind(state) {
+  for (const k of ['money', 'rings']) Object.defineProperty(state, k, { enumerable: false, configurable: true,
+    get() { return this.worlds[this.world][k]; }, set(v) { this.worlds[this.world][k] = v; } });
+  return state;
+}
+const restore = (saved) => bind(migrate(merge(newState(), toWorlds(saved))));
+
 export function loadState() {
   try {
     const raw = localStorage.getItem(KEY);
-    if (raw) return migrate(merge(newState(), JSON.parse(raw)));
+    if (raw) return restore(JSON.parse(raw));
   } catch (e) { console.warn('Sauvegarde illisible', e); }
-  return newState();
+  return bind(newState());
 }
 
 export function saveState(state) {
@@ -102,7 +119,7 @@ export function importCode(code) {
   const bytes = Uint8Array.from(bin, c => c.charCodeAt(0));
   const data = JSON.parse(new TextDecoder().decode(bytes));
   if (!data || data.v !== 1) throw new Error('Code de sauvegarde inconnu.');
-  return migrate(merge(newState(), data));
+  return restore(data);
 }
 
 export function todayStr(d = new Date()) {

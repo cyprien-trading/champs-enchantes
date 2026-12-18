@@ -48,11 +48,14 @@ export class Sound {
           case 1: N(0.13, { f: 1500, f2: 4500, q: 2, gain: 0.22 }); break;
           case 2: N(0.17, { f: 900, f2: 2800, q: 2, gain: 0.25 }); break;
           case 3: N(0.28, { f: 600, f2: 3200, q: 1.5, gain: 0.28, attack: 0.04 }); break;
+          case 8: N(0.16, { type: 'highpass', f: 2600, f2: 5200, gain: 0.2, attack: 0.03 }); T(2900, 0.1, { gain: 0.03, at: 0.1 }); N(0.05, { f: 1200, gain: 0.12, at: 0.12 }); break;   // forces : deux grandes lames
+          case 10: for (let i = 0; i < 3; i++) N(0.07, { f: 1700 + i * 350, q: 1.2, gain: 0.14, attack: 0.02, at: i * 0.05 }); break;   // peigne : un grattement doux
           case 4: for (let i = 0; i < 4; i++) N(0.025, { type: 'highpass', f: 2500, gain: 0.15, at: i * 0.045 }); break;
           default: N(0.05, { type: 'highpass', f: 3000, gain: 0.08 });
         }
         break;
-      case 'hard': T(130, 0.1, { f2: 60, gain: 0.3 }); N(0.06, { type: 'lowpass', f: 600, gain: 0.15 }); break;
+      case 'hard': if (arg === 2) { N(0.09, { type: 'lowpass', f: 480, gain: 0.2 }); T(210, 0.1, { f2: 130, gain: 0.12 }); break; }   // la laine amortit le coup
+        T(130, 0.1, { f2: 60, gain: 0.3 }); N(0.06, { type: 'lowpass', f: 600, gain: 0.15 }); break;
       case 'flower': T(1760, 0.25, { gain: 0.12 }); T(2637, 0.3, { gain: 0.1, at: 0.06 }); break;
       case 'bagFull': N(0.18, { type: 'lowpass', f: 500, gain: 0.35, attack: 0.01 }); T(196, 0.4, { type: 'triangle', gain: 0.25, at: 0.05 }); break;
       case 'sell': for (let i = 0; i < 12; i++) T(1800 + Math.random() * 1600, 0.18, { type: 'triangle', gain: 0.09, at: i * 0.05 }); break;
@@ -70,6 +73,7 @@ export class Sound {
       case 'rumble': T(48, arg, { type: 'sawtooth', gain: 0.18, attack: arg * 0.8 }); N(arg, { type: 'lowpass', f: 200, gain: 0.3, attack: arg * 0.9 }); break;
       case 'whoosh': N(0.45, { f: 300, f2: 3000, q: 1, gain: 0.35, attack: 0.15 }); break;
       case 'quest': [784, 988, 1175, 1568].forEach((f, i) => T(f, 0.35, { type: 'triangle', gain: 0.14, at: i * 0.1 })); break;
+      case 'portal': N(1.1, { f: 250, f2: 2600, q: 1, gain: 0.3, attack: 0.4 }); [523, 659, 784, 988, 1175, 1568].forEach((f, i) => T(f, 1.1, { type: 'triangle', gain: 0.09, at: i * 0.11 })); break;
       case 'click': T(1300, 0.04, { gain: 0.12 }); break;
       case 'error': T(220, 0.18, { type: 'square', gain: 0.08 }); T(180, 0.22, { type: 'square', gain: 0.08, at: 0.12 }); break;
       case 'daily': [659, 784, 1046, 1318].forEach((f, i) => T(f, 0.4, { type: 'triangle', gain: 0.13, at: i * 0.09 })); break;
@@ -79,14 +83,14 @@ export class Sound {
   // Moteur continu pour les outils à moteur (tondeuse à moteur, débroussailleuse, tracteur)
   setEngine(tool, active) {
     if (!this.ctx) return;
-    const wants = tool >= 5 ? tool : -1;
+    const wants = [5, 6, 7, 9, 11].includes(tool) ? tool : -1;
     if (wants !== this.engineTool) {
       if (this.engine) { const e = this.engine; e.g.gain.setTargetAtTime(0.0001, this.t, 0.05); setTimeout(() => e.oscs.forEach(o => o.stop()), 300); this.engine = null; }
       this.engineTool = wants;
       if (wants >= 0) {
         const c = this.ctx, g = c.createGain(); g.gain.value = 0.0001;
-        const lp = c.createBiquadFilter(); lp.type = wants === 6 ? 'bandpass' : 'lowpass'; lp.frequency.value = wants === 6 ? 1400 : 500; lp.Q.value = 1.5;
-        const base = wants === 5 ? 72 : wants === 6 ? 210 : 46;
+        const lp = c.createBiquadFilter(); lp.type = wants === 6 || wants === 9 ? 'bandpass' : 'lowpass'; lp.frequency.value = wants === 6 ? 1400 : wants === 9 ? 900 : wants === 11 ? 420 : 500; lp.Q.value = 1.5;
+        const base = { 5: 72, 6: 210, 7: 46, 9: 118, 11: 58 }[wants];
         const oscs = [base, base * 2.01].map(f => { const o = c.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f; o.connect(lp); o.start(); return o; });
         const lfo = c.createOscillator(); lfo.frequency.value = 11; const lg = c.createGain(); lg.gain.value = base * 0.04; lfo.connect(lg); oscs.forEach(o => lg.connect(o.frequency)); lfo.start(); oscs.push(lfo);
         lp.connect(g).connect(this.sfx);
@@ -119,10 +123,20 @@ export class Sound {
     cs.connect(cf).connect(gate).connect(this.cicG).connect(this.amb); cs.start();
     this.nextBird = 1; this.nextCricket = 0.5; this.nextCreak = 2;
   }
-  // Ambiance selon l'anneau où l'on se trouve (-1 : place du moulin)
-  ambience(dt, ring, millDist) {
+  // Ambiance selon l'anneau où l'on se trouve (-1 : place du moulin) et selon le monde
+  ambience(dt, ring, millDist, world = 1) {
     if (!this.ctx || this.ctx.state !== 'running') return;
     const t = this.t;
+    if (world === 2) {   // Collines de laine : un vent doux, et de temps en temps quelques notes de boîte à musique
+      this.windG.gain.setTargetAtTime(0.05, t, 0.8); this.beeG.gain.setTargetAtTime(0, t, 0.8); this.cicG.gain.setTargetAtTime(0, t, 0.8);
+      this.nextBird -= dt;
+      if (this.nextBird <= 0) {
+        this.nextBird = 3.5 + Math.random() * 5;
+        const S = [1047, 1175, 1319, 1568, 1760, 2093], n = 3 + Math.floor(Math.random() * 3);
+        for (let i = 0; i < n; i++) { const f = S[Math.floor(Math.random() * 6)]; this.tone(f, 0.9, { gain: 0.03, at: i * 0.24, dest: this.amb }); this.tone(f * 3, 0.3, { gain: 0.006, at: i * 0.24, dest: this.amb }); }
+      }
+      return;
+    }
     this.windG.gain.setTargetAtTime(ring === 4 ? 0.16 : 0.06, t, 0.8);
     this.beeG.gain.setTargetAtTime(ring === 2 || ring === 3 ? 0.035 : 0, t, 0.8);
     this.cicG.gain.setTargetAtTime(ring === 5 ? 0.05 : 0, t, 0.8);

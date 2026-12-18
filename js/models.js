@@ -49,6 +49,66 @@ export function mesh(geom, mat, pos, rot, scl) {
   return m;
 }
 
+// ---------- fusion ----------
+// Réunit tous les morceaux fixes d'un objet en quelques maillages (un par matière) : le téléphone dessine bien plus vite.
+// keep : les morceaux animés, laissés à part (comme les panneaux, les objets répétés et tout ce qui est transparent) ; raw : ceux dont la matière change.
+const fusedMats = new Map(), NONE = new Set();
+const plain = (m) => (m.isMeshToonMaterial || m.isMeshBasicMaterial) && !m.transparent && !m.alphaTest && !m.emissiveMap && !m.alphaMap && !Object.hasOwn(m, 'onBeforeCompile');
+export function compact(root, keep = NONE, raw = NONE) {
+  if (Array.isArray(keep)) keep = new Set(keep);
+  const N = new THREE.Vector3(), C = new THREE.Color(), sets = new Map();
+  // renvoie vrai si l'objet (ou un de ses enfants) doit rester
+  const walk = (o, M) => {   // M : la place de l'objet par rapport à root
+    if (o !== root) { if (keep.has(o) || !o.visible) return true; o.updateMatrix(); M = M.clone().multiply(o.matrix); }
+    let stay = false;
+    const m = o.material, line = o.name === 'outline' && m && m.uniforms && m.uniforms.uT;
+    if (raw.has(o) || o.isSprite || o.isInstancedMesh || o.isPoints || o.isLine || (o.isMesh && !line && (Array.isArray(m) || !plain(m) || o.renderOrder))) stay = true;
+    else if (o.isMesh && o.visible) {
+      const map = !line && m.map, src = o.geometry.attributes, k = src.position.count;
+      const key = line ? 'outline' : [m.type, map ? map.source.uuid : '', m.gradientMap ? m.gradientMap.uuid : '', m.side, m.fog, m.depthWrite, m.depthTest, m.blending, !!m.flatShading, m.emissive ? m.emissive.getHex() + '*' + m.emissiveIntensity : ''].join('|');
+      const g = new THREE.BufferGeometry(), pos = new THREE.BufferAttribute(new Float32Array(k * 3), 3), nor = new THREE.BufferAttribute(new Float32Array(k * 3), 3), col = new Float32Array(k * 3), uv = new Float32Array(k * 2), t = line ? m.uniforms.uT.value : 0;
+      for (let i = 0; i < k; i++) {
+        if (src.normal) N.fromBufferAttribute(src.normal, i); else N.set(0, 1, 0);
+        nor.setXYZ(i, N.x, N.y, N.z); pos.setXYZ(i, src.position.getX(i) + N.x * t, src.position.getY(i) + N.y * t, src.position.getZ(i) + N.z * t);
+        if (line) continue;
+        C.copy(m.color); if (m.vertexColors && src.color) { C.r *= src.color.getX(i); C.g *= src.color.getY(i); C.b *= src.color.getZ(i); }
+        col.set([C.r, C.g, C.b], i * 3);
+        if (map && src.uv) uv.set([src.uv.getX(i) * map.repeat.x + map.offset.x, src.uv.getY(i) * map.repeat.y + map.offset.y], i * 2);
+      }
+      g.setAttribute('position', pos); g.setAttribute('normal', nor); g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+      const ix = o.geometry.index ? Array.from(o.geometry.index.array) : Array.from({ length: k }, (_, i) => i);
+      if (M.determinant() < 0) for (let i = 0; i < ix.length; i += 3) { const a = ix[i]; ix[i] = ix[i + 1]; ix[i + 1] = a; }
+      g.setIndex(ix); g.applyMatrix4(M);
+      if (!sets.has(key)) sets.set(key, { m, line, list: [] }); sets.get(key).list.push(g);
+      o.layers.mask = 0;   // s'il reste (pour ses enfants animés), il n'est plus dessiné lui-même
+    }
+    for (const c of [...o.children]) if (walk(c, M)) stay = true; else o.remove(c);
+    return stay;
+  };
+  walk(root, new THREE.Matrix4());
+  for (const [key, { m, line, list }] of sets) {
+    let mat = line ? outlineMat(0) : fusedMats.get(key);
+    if (!mat) { mat = m.clone(); mat.color.set('#ffffff'); mat.vertexColors = true; if (m.flatShading) mat.flatShading = true; if (m.map) { mat.map = m.map.clone(); mat.map.repeat.set(1, 1); mat.map.offset.set(0, 0); mat.map.needsUpdate = true; } fusedMats.set(key, mat); }
+    const f = new THREE.Mesh(mergeGeometries(list, false), mat); f.userData.fused = true; root.add(f);
+  }
+  return root;
+}
+// La même chose pour un objet animé : on fait tourner son animation pour repérer ce qui bouge, et chaque partie mobile est réunie de son côté.
+export function fuse(root, animate, known = []) {
+  const all = [], moving = new Set(known), raw = new Set();
+  const look = (o) => { const m = o.material, p = o.geometry && o.geometry.attributes.position; return [o.visible, m, m && m.color ? m.color.getHex() : 0, m ? m.emissiveIntensity : 0, m ? m.opacity : 0, p ? p.version : 0]; };
+  root.traverse(o => { if (o !== root) { o.updateMatrix(); all.push({ o, e: o.matrix.elements.slice(), l: look(o) }); } });
+  for (let k = 0; k < 130; k++) {
+    animate(k * 0.053);
+    for (const { o, e, l } of all) {
+      if (!moving.has(o)) { o.updateMatrix(); if (o.visible !== l[0] || o.matrix.elements.some((n, i) => Math.abs(n - e[i]) > 1e-5)) moving.add(o); }
+      if (o.material && !raw.has(o) && look(o).some((x, i) => i && x !== l[i])) raw.add(o);
+    }
+  }
+  for (const o of moving) compact(o, moving, raw);
+  return compact(root, moving, raw);
+}
+
 // ---------- géométries partagées ----------
 const gCache = new Map();
 const cached = (k, f) => { let g = gCache.get(k); if (!g) { g = f(); gCache.set(k, g); } return g; };
@@ -353,10 +413,10 @@ export function buildTool(index) {
     }
     case 3: { // faux
       g.position.set(0, 0.62, 0.25);
-      const pole = outline(mesh(G.cyl(0.03, 0.035, 1.7, 8), toon(WOOD), [0, -0.1, 0.35], [1.1, 0, 0]), 0.01);
+      const pole = outline(mesh(G.cyl(0.03, 0.035, 1.7, 8), toon(WOOD), [0, -0.1, 0.35], [-1.1, 0, 0]), 0.01);
       g.add(pole);
       g.add(outline(mesh(G.box(0.04, 0.12, 0.04), toon(WOOD), [0, 0.05, 0.12]), 0.01));
-      g.add(outline(mesh(G.torus(0.6, 0.035, 4, 18, Math.PI * 0.55), toon(GREY), [-0.05, -0.55, 1.0], [Math.PI / 2, 0, 1.9]), 0.012));
+      g.add(outline(mesh(G.torus(0.6, 0.035, 4, 18, Math.PI * 0.55), toon(GREY), [-0.206, -0.5, 0.544], [Math.PI / 2, 0, 1.22]), 0.012));   // la lame part du bout du manche
       info.anim = 'sweep';
       break;
     }
@@ -367,7 +427,7 @@ export function buildTool(index) {
       for (let i = 0; i < 4; i++) reel.add(mesh(G.box(0.72, 0.03, 0.05), toon(GREY), [0, Math.cos(i * 1.57) * 0.13, Math.sin(i * 1.57) * 0.13], [i * 1.57, 0, 0]));
       g.add(reel); info.spin.push({ o: reel, axis: 'x', k: 8 });
       for (const x of [-0.42, 0.42]) g.add(outline(mesh(G.cyl(0.2, 0.2, 0.06, 14), toon('#3a3a3a'), [x, 0.2, 1.05], [0, 0, Math.PI / 2]), 0.01));
-      g.add(outline(mesh(G.cyl(0.025, 0.025, 1.0, 6), toon(RED), [0, 0.55, 0.7], [0.95, 0, 0]), 0.008));
+      g.add(outline(mesh(G.cyl(0.025, 0.025, 0.92, 6), toon(RED), [0, 0.51, 0.715], [-0.824, 0, 0]), 0.008));
       g.add(outline(mesh(G.cyl(0.025, 0.025, 0.5, 6), toon('#333333'), [0, 0.82, 0.38], [0, 0, Math.PI / 2]), 0.008));
       info.anim = 'push';
       break;
@@ -377,7 +437,7 @@ export function buildTool(index) {
       g.add(outline(mesh(G.cyl(0.18, 0.2, 0.25, 12), toon('#3a3a3a'), [0, 0.48, 1.05]), 0.012));
       g.add(mesh(G.cyl(0.05, 0.05, 0.1, 8), toon('#ffd23a'), [0.12, 0.62, 1.0]));
       for (const [x, z] of [[-0.4, 0.75], [0.4, 0.75], [-0.4, 1.35], [0.4, 1.35]]) g.add(outline(mesh(G.cyl(0.12, 0.12, 0.08, 12), toon('#2a2a2a'), [x, 0.12, z], [0, 0, Math.PI / 2]), 0.01));
-      g.add(outline(mesh(G.cyl(0.025, 0.025, 0.9, 6), toon('#333333'), [0, 0.6, 0.58], [0.95, 0, 0]), 0.008));
+      g.add(outline(mesh(G.cyl(0.025, 0.025, 0.57, 6), toon('#333333'), [0, 0.595, 0.53], [-0.588, 0, 0]), 0.008));
       g.add(outline(mesh(G.cyl(0.025, 0.025, 0.5, 6), toon('#333333'), [0, 0.82, 0.38], [0, 0, Math.PI / 2]), 0.008));
       info.puffs = [0, 1, 2].map(() => { const p = mesh(G.sphere(0.1, 8, 6), new THREE.MeshBasicMaterial({ color: 0xeeeeee, transparent: true, opacity: 0.7 })); g.add(p); return p; });
       info.anim = 'push';
@@ -386,7 +446,7 @@ export function buildTool(index) {
     case 6: { // débroussailleuse
       g.position.set(0.2, 0.7, 0);
       const swing = new THREE.Group(); g.add(swing);
-      swing.add(outline(mesh(G.cyl(0.03, 0.03, 1.5, 6), toon(GREY), [0, -0.3, 0.62], [1.15, 0, 0]), 0.008));
+      swing.add(outline(mesh(G.cyl(0.03, 0.03, 1.5, 6), toon(GREY), [0, -0.3, 0.62], [-1.15, 0, 0]), 0.008));
       swing.add(outline(mesh(G.box(0.22, 0.22, 0.3), toon('#ff8a1c'), [0, 0.02, -0.08]), 0.012));
       const head = new THREE.Group(); head.position.set(0, -0.62, 1.3);
       head.add(outline(mesh(G.cyl(0.22, 0.22, 0.04, 14), toon('#ff8a1c')), 0.01));
@@ -475,7 +535,8 @@ export function animateSpirit(root, t, phase = 0) {
 // ---------- vignettes (images des esprits, outils, sacs pour l'interface) ----------
 let thumbRenderer, thumbScene, thumbCam;
 const thumbCache = new Map();
-export function thumbnail(key, build) {
+// tight : l'objet est cadré au plus juste (les outils, longs et fins)
+export function thumbnail(key, build, tight = false) {
   if (thumbCache.has(key)) return thumbCache.get(key);
   if (!thumbRenderer) {
     thumbRenderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
@@ -486,14 +547,20 @@ export function thumbnail(key, build) {
     thumbCam = new THREE.PerspectiveCamera(28, 1, 0.1, 100);
   }
   const obj = build();
-  const box = new THREE.Box3();
+  const box = new THREE.Box3(), corners = [];
   obj.updateMatrixWorld(true);
   const skip = (o) => { for (let p = o; p; p = p.parent) if (p.userData.noFrame) return true; return false; };
-  obj.traverse(o => { if (o.isMesh && o.name !== 'outline' && !skip(o)) { o.geometry.computeBoundingBox(); const bb = o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld); box.union(bb); } });
+  obj.traverse(o => { if (o.isMesh && o.name !== 'outline' && !skip(o)) { o.geometry.computeBoundingBox(); const bb = o.geometry.boundingBox.clone(); if (tight) for (let i = 0; i < 8; i++) corners.push(new THREE.Vector3(i & 1 ? bb.max.x : bb.min.x, i & 2 ? bb.max.y : bb.min.y, i & 4 ? bb.max.z : bb.min.z).applyMatrix4(o.matrixWorld)); box.union(bb.applyMatrix4(o.matrixWorld)); } });
   const c = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3());
   const r = Math.max(size.x, size.y, size.z) * 0.62;
   thumbCam.position.set(c.x + r * 1.1, c.y + r * 0.9, c.z + r * 3.4);
   thumbCam.lookAt(c);
+  thumbCam.clearViewOffset();
+  if (tight) {
+    thumbCam.updateMatrixWorld(); const b = new THREE.Box2(); for (const p of corners) { p.project(thumbCam); b.expandByPoint(p); }
+    const m = b.getCenter(new THREE.Vector2()), s = b.getSize(new THREE.Vector2()), k = Math.max(s.x, s.y) / 2 * 1.06;
+    thumbCam.setViewOffset(128, 128, 64 * (1 + m.x - k), 64 * (1 - m.y - k), 128 * k, 128 * k);
+  }
   thumbScene.add(obj);
   thumbRenderer.render(thumbScene, thumbCam);
   const url = thumbRenderer.domElement.toDataURL();

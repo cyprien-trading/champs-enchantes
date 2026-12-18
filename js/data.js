@@ -1,4 +1,4 @@
-// Toutes les données du monde 1 (la Prairie), d'après conception.md.
+// Toutes les données des mondes, d'après conception.md : la Prairie (1) et les Collines de laine (2).
 import { WORLD_EGGS, spiritName, eggChances } from './oeufs.js';
 
 export const RARITIES = [
@@ -42,14 +42,20 @@ export const FLOWERS = {
   pivoine: { name: 'Pivoine', type: 'ball', petals: '#ff86b4', heart: '#e2557f' },
   tournesolgeant: { name: 'Tournesol géant', type: 'sun', petals: '#ffc21a', heart: '#6b3d17' },
   rosedespres: { name: 'Rose des prés', type: 'ball', petals: '#ff4f6d', heart: '#c21f45' },
+  // Collines de laine : dessinées dans laine-objets.js (n = numéro de la fleur), petals = couleur de son halo
+  ...Object.fromEntries([['Pâquerette de coton', '#ffffff'], ['Marguerite de feutre', '#ffd0e0'], ['Tulipe tricotée', '#ff6f8f'], ['Bleuet de laine', '#4f86ff'],
+    ['Coquelicot en crochet', '#ff4a43'], ['Pensée brodée', '#8f5fe0'], ['Jonquille de velours', '#ffe15a'], ['Dahlia pompon', '#da5cae'], ['Camélia de soie', '#ffaec2'],
+    ['Pivoine de cachemire', '#f394b6'], ['Hortensia en patchwork', '#a9c4f5'], ['Rose de velours', '#c22248'], ['Lys arc-en-ciel', '#ffb05a']]
+    .map(([name, petals], n) => ['laine' + n, { name, n, petals }])),
 };
 
 // 5 fois plus rares depuis le 16 décembre 2026, et 5 fois plus chères pour que les gains restent les mêmes
 export const FLOWER_CHANCES = [1 / 100, 1 / 250, 1 / 500];
 export const FLOWER_MULTS = [50, 125, 250];
 
+// ---------- monde 1 : la Prairie ----------
 // Champs et cultures : points de vie de Mining Simulator 2 (6 de ses 14 niveaux), 1 pièce par point de vie
-export const RINGS = [
+const RINGS1 = [
   { crop: 'Herbe', cropKey: 'herbe', value: 1, hp: 1, ground: '#7cc456', flowers: ['paquerette', 'pissenlit', 'boutondor'], egg: 'Œuf d\'herbe' },
   { crop: 'Blé', cropKey: 'ble', value: 15, hp: 15, ground: '#b8b45a', flowers: ['boutondor', 'coquelicot', 'bleuet'], egg: 'Œuf de blé' },
   { crop: 'Trèfle', cropKey: 'trefle', value: 85, hp: 85, ground: '#5fae4a', flowers: ['bleuet', 'trefle4', 'myosotis'], egg: 'Œuf de trèfle' },
@@ -58,8 +64,9 @@ export const RINGS = [
   { crop: 'Tournesols', cropKey: 'tournesol', value: 10000, hp: 10000, ground: '#8aa043', flowers: ['pivoine', 'tournesolgeant', 'rosedespres'], egg: 'Œuf de tournesol' },
 ];
 // Prix réglés par la simulation du 18 décembre 2026 (environ 3 heures, un achat toutes les 5 à 10 minutes)
-export const BARRIER_PRICES = [0, 3000, 120000, 2e6, 15e6, 200e6];
+const BARRIERS1 = [0, 3000, 120000, 2e6, 15e6, 200e6];
 
+// ---------- outils et sacs de tous les mondes, à la suite (w = monde où on les achète, avec sa monnaie) ----------
 // Force = puissance des pioches de Mining Simulator 2 ; prix réglés par la simulation du 18 décembre 2026.
 export const TOOLS = [
   { key: 'ciseaux', name: 'Ciseaux de jardin', force: 1, money: 1, price: 0 },
@@ -70,6 +77,10 @@ export const TOOLS = [
   { key: 'moteur', name: 'Tondeuse à moteur', force: 165, money: 3, price: 10e6 },
   { key: 'debroussailleuse', name: 'Débroussailleuse', force: 320, money: 4, price: 70e6 },
   { key: 'tracteur', name: 'Tracteur-tondeuse', force: 675, money: 5, price: 150e6 },
+  { key: 'forces', name: 'Forces de tonte', force: 1000, money: 6, price: 90000, w: 2 },
+  { key: 'tondeuselaine', name: 'Tondeuse à laine', force: 1400, money: 7, price: 15e6, w: 2 },
+  { key: 'carde', name: 'Peigne à carder géant', force: 1900, money: 8, price: 120e6, w: 2 },
+  { key: 'arcenciel', name: 'Tondeuse arc-en-ciel', force: 2500, money: 10, price: 1.2e9, w: 2 },
 ];
 
 export const BAGS = [
@@ -81,9 +92,13 @@ export const BAGS = [
   { key: 'jute', name: 'Grand sac de jute', cap: 400, price: 9e6 },
   { key: 'tonneau', name: 'Tonneau à bretelles', cap: 800, price: 60e6 },
   { key: 'silo', name: 'Silo à dos', cap: 1600, price: 150e6 },
+  { key: 'corbeille', name: 'Corbeille tricotée', cap: 4000, price: 45000, w: 2 },
+  { key: 'ballot', name: 'Ballot de laine', cap: 8000, price: 2e6, w: 2 },
+  { key: 'sacpelote', name: 'Sac-pelote', cap: 16000, price: 30e6, w: 2 },
+  { key: 'matelassee', name: 'Hotte matelassée', cap: 32000, price: 1.2e9, w: 2 },
 ];
 
-export const EGGS = [
+const EGGS1 = [
   { name: "Œuf d'herbe", price: 70, base: 0.05, colors: ['#8fdc6a', '#4f9e34'] },
   { name: 'Œuf de blé', price: 1500, base: 0.10, colors: ['#f2d36a', '#c98f26'] },
   { name: 'Œuf de trèfle', price: 20000, base: 0.15, colors: ['#6fd47a', '#ffffff'] },
@@ -92,22 +107,50 @@ export const EGGS = [
   { name: 'Œuf de tournesol', price: 20e6, base: 0.60, colors: ['#ffd23a', '#7a4a1c'] },
 ];
 
-// Les esprits de la Prairie, refaits le 18 décembre 2026 : des formes dans les styles du monde 1,
-// Normal (champs 1 et 2), Nature (champs 3 et 4) et Fleuri (champs 5 et 6). La liste vient de oeufs.js.
+// ---------- monde 2 : les Collines de laine (validé le 18 décembre 2026) ----------
+// crop = nom complet, short = nom sur les panneaux. Points de vie d'un monde de Mining Simulator 2 ;
+// la valeur est dans la monnaie du monde (pièces de feutre), elle ne suit plus les points de vie.
+const RINGS2 = [
+  { crop: 'Pompons de coton', short: 'Pompons', value: 1, hp: 12500, ground: '#a8d88a', flowers: [0, 1, 2] },
+  { crop: 'Herbe de feutrine', short: 'Feutrine', value: 15, hp: 22500, ground: '#7fbf6a', flowers: [2, 3, 4] },
+  { crop: 'Pelotes de laine', short: 'Pelotes', value: 85, hp: 45000, ground: '#b6dc8e', flowers: [4, 5, 6] },
+  { crop: 'Mèches tricotées', short: 'Mèches', value: 360, hp: 80000, ground: '#9cc98a', flowers: [6, 7, 8] },
+  { crop: 'Barbe à papa', short: 'Barbe à papa', value: 2000, hp: 120000, ground: '#b9e2a0', flowers: [8, 9, 10] },
+  { crop: 'Rubans arc-en-ciel', short: 'Rubans', value: 10000, hp: 175000, ground: '#a6da96', flowers: [10, 11, 12] },
+].map(r => ({ ...r, flowers: r.flowers.map(n => 'laine' + n) }));
+const BARRIERS2 = [0, 150000, 3.5e6, 40e6, 250e6, 2.5e9];
+const eggNames = (n) => WORLD_EGGS.find(w => w.n === n).eggs.map(e => e.name);
+const EGGS2 = eggNames(2).map((name, i) => ({ name, price: [2500, 40000, 400000, 2e6, 20e6, 200e6][i], base: [0.8, 1.0, 1.3, 1.7, 2.2, 3.0][i] }));
+
+// ---------- les mondes ----------
+// places : ce que prend une plante dans le sac. portal : prix du passage vers le monde suivant, dans la monnaie de celui-ci.
+export const WORLDS = {
+  1: { n: 1, name: 'La Prairie', coins: "pièces d'or", places: 1, rings: RINGS1, barriers: BARRIERS1, eggs: EGGS1, portal: 250e6 },
+  2: { n: 2, name: 'Les Collines de laine', coins: 'pièces de feutre', places: 20, rings: RINGS2, barriers: BARRIERS2, eggs: EGGS2, portal: 3e9 },
+};
+export const NEXT_NAMES = { 3: 'Les Terres de braise' };   // mondes pas encore faits, annoncés sur le dernier mur
+export const WORLD_COUNT = Object.keys(WORLDS).length;
+// WD : le monde où l'on se trouve (les fichiers qui l'importent voient toujours le monde actuel)
+export let WD = WORLDS[1];
+export function setWorld(n) { WD = WORLDS[n]; return WD; }
+// outils ou sacs vendus dans un monde, avec leur numéro
+export const soldIn = (list, w) => list.map((it, i) => ({ it, i })).filter(x => (x.it.w || 1) === w);
+
+// ---------- esprits ----------
+// Des formes dans les styles de chaque monde, un style par paire de champs. La liste vient de oeufs.js.
 // r = rareté (0 commun … 5 secret, un géant).
-const PRAIRIE = WORLD_EGGS.find(w => w.n === 1);
-export const SPIRITS = PRAIRIE.eggs.flatMap((e, egg) => e.spirits.map(([form, r]) =>
-  ({ id: `${form}_${e.style}`, egg, r, form, style: e.style, name: spiritName(form, e.style, r) })));
+export const SPIRITS = Object.keys(WORLDS).map(Number).flatMap(world => WORLD_EGGS.find(w => w.n === world).eggs.flatMap((e, egg) =>
+  e.spirits.map(([form, r]) => ({ id: `${form}_${e.style}`, world, egg, r, form, style: e.style, name: spiritName(form, e.style, r) }))));
 export const SPIRIT_BY_ID = Object.fromEntries(SPIRITS.map(s => [s.id, s]));
-export const spiritsOfEgg = (e) => SPIRITS.filter(s => s.egg === e);
+export const spiritsOfEgg = (e, w = WD.n) => SPIRITS.filter(s => s.world === w && s.egg === e);
 
 export function spiritBonus(def, shiny) {
-  return EGGS[def.egg].base * RARITIES[def.r].mult * (shiny ? SHINY_MULT : 1);
+  return WORLDS[def.world].eggs[def.egg].base * RARITIES[def.r].mult * (shiny ? SHINY_MULT : 1);
 }
 
 // Chances de chaque esprit d'un œuf : celle d'une rareté absente revient aux communs
-export function eggOdds(e) {
-  const list = spiritsOfEgg(e), p = eggChances(list.map(d => [d.form, d.r]));
+export function eggOdds(e, w = WD.n) {
+  const list = spiritsOfEgg(e, w), p = eggChances(list.map(d => [d.form, d.r]));
   return list.map((def, i) => ({ def, p: p[i] }));
 }
 

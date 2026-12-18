@@ -1,6 +1,7 @@
 // Interface : HUD, boutons, panneaux (boutiques, esprits, index, quêtes, téléportation, réglages), textes flottants.
-import { TOOLS, BAGS, EGGS, RINGS, RARITIES, GEM_SHOP, MULTI_COUNTS, QUESTS, DAILY, SPIRITS, SPIRIT_BY_ID, spiritBonus, eggOdds, questReward, fmt, fmtMult, fmtPct, spiritsOfEgg } from './data.js';
-import { thumbnail, buildTool, buildBag } from './models.js';
+import { WD, WORLDS, NEXT_NAMES, SHINY_MULT, soldIn, TOOLS, BAGS, RARITIES, GEM_SHOP, MULTI_COUNTS, QUESTS, DAILY, SPIRITS, SPIRIT_BY_ID, spiritBonus, eggOdds, questReward, fmt, fmtMult, fmtPct } from './data.js';
+import { thumbnail } from './models.js';
+import { toolModel, bagModel, buildFeltCoin } from './laine-objets.js';
 import { buildSpirit } from './forms.js';
 import * as THREE from 'three';
 
@@ -16,8 +17,11 @@ function h(tag, attrs = {}, ...kids) {
   return e;
 }
 const spiritThumb = (def, shiny) => thumbnail(`sp:${def.id}:${shiny ? 1 : 0}`, () => buildSpirit(def, shiny));
-const toolThumb = (i) => thumbnail(`tool:${i}`, () => { const t = buildTool(i); const g = new THREE.Group(); g.add(t.obj); t.obj.position.set(0, 0, 0); return g; });
-const bagThumb = (i) => thumbnail(`bag:${i}`, () => { const g = new THREE.Group(), b = buildBag(i, false); b.rotation.y = Math.PI + 0.5; g.add(b); return g; });
+const toolThumb = (i) => thumbnail(`tool:${i}`, () => { const t = toolModel(i); const g = new THREE.Group(); g.add(t.obj); t.obj.position.set(0, 0, 0); if (!t.seated) g.rotation.y = 0.85; return g; }, true);
+const bagThumb = (i) => thumbnail(`bag:${i}`, () => { const g = new THREE.Group(), b = bagModel(i, false); b.rotation.y = Math.PI + 0.5; g.add(b); return g; });
+// la pièce de chaque monde : l'or a son dessin d'origine, les autres sont l'image de leur modèle 3D
+const coinUrl = (w) => (w === 2 ? thumbnail('coin:2', () => { const g = new THREE.Group(), c = buildFeltCoin(); c.rotation.y = -0.25; g.add(c); return g; }) : null);
+const coin = (w = WD.n) => (coinUrl(w) ? h('img', { class: 'coin-ico', src: coinUrl(w), alt: 'pièces' }) : '🪙');
 const pctChance = (p) => { const v = p * 100; return (v >= 1 ? Math.round(v * 10) / 10 : v >= 0.1 ? Math.round(v * 100) / 100 : Math.round(v * 1000) / 1000).toString().replace('.', ',') + ' %'; };
 
 export class UI {
@@ -29,7 +33,7 @@ export class UI {
     this.moneyVal = h('span', { class: 'val' }, '0');
     this.gemsVal = h('span', { class: 'val' }, '0');
     root.append(h('div', { class: 'hud-left' },
-      h('div', { class: 'pill money' }, h('span', { class: 'ico' }, '🪙'), this.moneyVal),
+      h('div', { class: 'pill money' }, this.moneyIco = h('span', { class: 'ico' }, '🪙'), this.moneyVal),
       h('div', { class: 'pill gems' }, h('span', { class: 'ico' }, '💎'), this.gemsVal)));
     this.bagFill = h('div', { class: 'fill' }); this.bagTxt = h('div', { class: 'txt' });
     this.bag = h('div', { class: 'bag' }, this.bagFill, this.bagTxt); root.append(this.bag);
@@ -45,7 +49,7 @@ export class UI {
     this.ctx = h('div', { class: 'ctx pe' }); root.append(this.ctx);
     this.sellBtn = h('button', { class: 'btn gold big sell pe', onclick: () => game.sell() }, 'Vendre'); root.append(this.sellBtn);
     // sac plein loin du moulin : un bouton à côté de la poche téléporte au moulin et vend
-    this.sellFar = h('button', { class: 'btn gold sell-far pe', onclick: () => game.sellFromField() }, '🪙 Vendre'); root.append(this.sellFar);
+    this.sellFar = h('button', { class: 'btn gold sell-far pe', onclick: () => game.sellFromField() }); root.append(this.sellFar);
     // bannière du tutoriel
     this.bannerTxt = h('span');
     this.banner = h('div', { class: 'banner pe' }, this.bannerTxt, h('button', { class: 'btn grey skip', onclick: () => game.skipTutorial() }, 'Passer'));
@@ -66,6 +70,8 @@ export class UI {
     this.panel = h('div', { class: 'panel' }, h('div', { class: 'head' }, this.panelTitle, h('button', { class: 'close', onclick: () => this.closePanel() }, '✕')), this.panelBody);
     root.append(this.panel);
     this.flashEl = h('div', { class: 'flash' }); root.append(this.flashEl);
+    this.voyageTxt = h('div', { class: 'v-name' });
+    this.voyageEl = h('div', { class: 'voyage' }, h('div', { class: 'v-sub' }, 'En route vers'), this.voyageTxt); root.append(this.voyageEl);
     this.floaters = [];
     // écran titre
     this.title = h('div', { class: 'title-screen' }, h('h1', {}, 'Les Champs', h('br'), 'enchantés'), h('button', { class: 'btn gold big', onclick: () => game.play() }, 'Jouer'));
@@ -73,6 +79,19 @@ export class UI {
     const rot = h('div', { class: 'rotate' + (this.isTouch ? ' mobile' : '') }, h('div', { class: 'phone' }, '📱'), 'Tourne ton téléphone à l\'horizontale');
     document.body.append(rot);
     this.current = null;
+  }
+
+  // le voile pendant qu'on change de monde (nom vide : il disparaît)
+  voyage(name) {
+    if (name) this.voyageTxt.textContent = name;
+    this.voyageEl.classList.toggle('show', !!name);
+    return new Promise(r => setTimeout(r, name ? 450 : 0));
+  }
+  // la monnaie affichée partout est celle du monde où l'on est
+  worldChanged() {
+    this.moneyIco.replaceChildren(coin()); this.moneyIco.classList.toggle('img', !!coinUrl(WD.n));
+    this.sellFar.replaceChildren(coin(), ' Vendre');
+    this.refreshContext();
   }
 
   // ---------- HUD ----------
@@ -83,13 +102,13 @@ export class UI {
     const cap = BAGS[s.bag].cap;
     this.bagFill.style.width = Math.min(100, (s.bagCount / cap) * 100) + '%';
     this.bagTxt.textContent = `${BAGS[s.bag].name} : ${fmt(s.bagCount)} / ${fmt(cap)}`;
-    this.bag.classList.toggle('full', s.bagCount >= cap);
+    this.bag.classList.toggle('full', s.bagCount > 0 && cap - s.bagCount < WD.places);
     if (this.current && this.current.live) {
       const sig = this.liveSig();
       if (sig !== this.current.sig) { this.current.sig = sig; this.current.render(); }
     }
   }
-  liveSig() { const s = this.g.state; return [s.money, s.gems, s.tool, s.bag, s.rings, s.spirits.length, s.equipped.length, JSON.stringify(s.up)].join('|'); }
+  liveSig() { const s = this.g.state; return [s.world, s.money, s.gems, s.tool, s.bag, s.rings, s.spirits.length, s.equipped.length, JSON.stringify(s.up)].join('|'); }
   hideTitle() { this.title.classList.add('hidden'); }
   setBanner(text) { if (text) { this.bannerTxt.textContent = text; this.banner.classList.add('show'); } else this.banner.classList.remove('show'); }
   hands(l, r) { this.handL.classList.toggle('show', l); this.handR.classList.toggle('show', r); }
@@ -123,7 +142,7 @@ export class UI {
     const target = this.moneyVal.parentElement.getBoundingClientRect();
     const tx = target.left + 18, ty = target.top + 16;
     for (let i = 0; i < n; i++) {
-      const c = h('div', { class: 'coin' }); this.root.append(c);
+      const c = h('div', { class: 'coin' }); if (coinUrl(WD.n)) { c.classList.add('img'); c.style.backgroundImage = `url(${coinUrl(WD.n)})`; } this.root.append(c);
       const a = Math.random() * Math.PI * 2, d = 40 + Math.random() * 70;
       const bx = sx + Math.cos(a) * d, by = sy + Math.sin(a) * d - 40;
       const anim = c.animate([
@@ -144,7 +163,7 @@ export class UI {
     const c = this.ctx; c.innerHTML = '';
     if (!kind) { c.classList.remove('show'); return; }
     if (kind === 'egg') {
-      const n = data.n, e = EGGS[n];
+      const n = data.n, e = WD.eggs[n];
       const multi = MULTI_COUNTS[s.up.multi];
       const row = h('div', { class: 'row' },
         h('button', { class: 'btn', disabled: s.money < e.price, onclick: () => this.g.openEgg(n, 1) }, `Ouvrir 1 · ${fmt(e.price)}`));
@@ -163,12 +182,16 @@ export class UI {
       c.append(h('div', { class: 'title' }, `${e.name} · ${odds.length} esprits possibles`), list, row);
     } else if (kind === 'barrier') {
       const n = data.n, price = data.price;
-      c.append(h('div', { class: 'title' }, `Champ ${n + 1} · ${RINGS[n].crop}`),
+      c.append(h('div', { class: 'title' }, `Champ ${n + 1} · ${WD.rings[n].crop}`),
         h('button', { class: 'btn gold', disabled: s.money < price, onclick: () => this.g.payBarrier(n) }, s.money < price ? `Il manque ${fmt(price - s.money)} pièces` : `Ouvrir pour ${fmt(price)} pièces`));
     } else if (kind === 'stall') {
       c.append(h('button', { class: 'btn blue', onclick: () => (data.which === 'tools' ? this.openShop() : this.openGemShop()) }, data.which === 'tools' ? 'Outils et sacs' : 'Boutique à gemmes'));
-    } else if (kind === 'world2') {
-      c.append(h('div', { class: 'title' }, 'Le monde 2 arrive bientôt !'));
+    } else if (kind === 'portal') {
+      const { n, price, open } = data;
+      if (!WORLDS[n]) c.append(h('div', { class: 'title' }, `Monde ${n} · ${NEXT_NAMES[n]} : bientôt !`));
+      else if (open) c.append(h('div', { class: 'title' }, `Portail · ${WORLDS[n].name}`), h('button', { class: 'btn blue', onclick: () => this.g.travel(n) }, 'Traverser'));
+      else c.append(h('div', { class: 'title' }, `Portail vers le monde ${n} · ${WORLDS[n].name}`),
+        h('button', { class: 'btn gold', disabled: s.money < price, onclick: () => this.g.payPortal() }, s.money < price ? `Il manque ${fmt(price - s.money)} pièces` : `Ouvrir pour ${fmt(price)} pièces`));
     }
     c.classList.add('show');
   }
@@ -207,15 +230,17 @@ export class UI {
       b.append(h('div', { class: 'tabs' },
         h('button', { class: 'btn ' + (this.shopTab === 'tools' ? 'on' : ''), onclick: () => { this.shopTab = 'tools'; this.rerender(); } }, 'Outils'),
         h('button', { class: 'btn ' + (this.shopTab === 'bags' ? 'on' : ''), onclick: () => { this.shopTab = 'bags'; this.rerender(); } }, 'Sacs')));
-      const list = this.shopTab === 'tools' ? TOOLS : BAGS;
-      const owned = this.shopTab === 'tools' ? s.tool : s.bag;
-      list.forEach((it, i) => {
-        const isOwned = i <= owned, next = i === owned + 1;
-        const sub = this.shopTab === 'tools' ? `Force ${fmtMult(it.force)} · Argent ${fmtMult(it.money)}` : `${fmt(it.cap)} plantes`;
+      const all = this.shopTab === 'tools' ? TOOLS : BAGS;
+      const owned = this.shopTab === 'tools' ? s.tool : s.bag, toBuy = this.g.nextToBuy(all, owned);
+      // ce que vend ce monde, avec en tête l'objet équipé s'il vient d'un autre monde
+      const list = soldIn(all, WD.n); if (!list.some(x => x.i === owned)) list.unshift({ it: all[owned], i: owned });
+      list.forEach(({ it, i }) => {
+        const isOwned = i <= owned, next = i === toBuy;
+        const sub = this.shopTab === 'tools' ? `Force ${fmtMult(it.force)} · Argent ${fmtMult(it.money)}` : `${fmt(it.cap)} places${WD.places > 1 ? ` · ${fmt(Math.max(1, Math.floor(it.cap / WD.places)))} plantes d'ici` : ''}`;
         let right;
         if (i === owned) right = h('div', { class: 'price' }, '✔ Équipé');
         else if (isOwned) right = h('div', { class: 'price' }, 'Acheté');
-        else right = h('div', { class: 'right' }, h('div', { class: 'price' }, `${fmt(it.price)} 🪙`),
+        else right = h('div', { class: 'right' }, h('div', { class: 'price' }, fmt(it.price) + ' ', coin()),
           h('button', { class: 'btn', disabled: !next || s.money < it.price, onclick: () => (this.shopTab === 'tools' ? this.g.buyTool(i) : this.g.buyBag(i)) }, next ? 'Acheter' : '🔒'));
         b.append(h('div', { class: 'item' + (isOwned ? ' owned' : '') + (!isOwned && !next ? ' locked' : '') },
           h('img', { class: 'thumb', src: this.shopTab === 'tools' ? toolThumb(i) : bagThumb(i) }),
@@ -240,16 +265,26 @@ export class UI {
   }
 
   openTeleport() {
+    this.tpWorld = WD.n;
     this.openPanel('Téléportation', (b) => {
-      const s = this.g.state;
+      const s = this.g.state, w = this.tpWorld, go = (n) => { this.closePanel(); this.g.travel(w, n); };
+      this.worldTabs(b, () => this.tpWorld, (n) => { this.tpWorld = n; });
       const list = h('div', { style: 'display:flex;flex-direction:column;gap:8px' });
-      list.append(h('button', { class: 'btn gold', onclick: () => { this.closePanel(); this.g.teleport(-1); } }, '🏠 Moulin'));
+      list.append(h('button', { class: 'btn gold', onclick: () => go(-1) }, '🏠 Moulin'));
       for (let n = 0; n < 6; n++) {
-        const open = n < s.rings;
-        list.append(h('button', { class: 'btn ' + (open ? '' : 'grey'), disabled: !open, onclick: () => { this.closePanel(); this.g.teleport(n); } }, `${open ? '' : '🔒 '}Champ ${n + 1} · ${RINGS[n].crop}`));
+        const open = n < s.worlds[w].rings;
+        list.append(h('button', { class: 'btn ' + (open ? '' : 'grey'), disabled: !open, onclick: () => go(n) }, `${open ? '' : '🔒 '}Champ ${n + 1} · ${WORLDS[w].rings[n].crop}`));
       }
       b.append(list);
+      if (w !== WD.n && s.bagCount > 0) b.append(h('p', { class: 'tiny center' }, 'Ton sac sera vendu avant le départ.'));
     });
+  }
+
+  // un onglet par monde ouvert (rien tant qu'il n'y en a qu'un)
+  worldTabs(b, get, set) {
+    const open = Object.keys(this.g.state.worlds).map(Number).filter(n => WORLDS[n]);
+    if (open.length < 2) return;
+    b.append(h('div', { class: 'tabs' }, open.map(n => h('button', { class: 'btn ' + (get() === n ? 'on' : ''), onclick: () => { set(n); this.rerender(); this.panelBody.scrollTop = 0; } }, WORLDS[n].name))));
   }
 
   openQuests() {
@@ -299,7 +334,7 @@ export class UI {
         h('div', { class: 'info' }, h('div', { class: 'name' }, sel.def.name + (sel.shiny ? ' brillant' : '')),
           h('div', { class: 'r' + sel.def.r, style: 'font-weight:800' }, RARITIES[sel.def.r].name),
           h('div', { class: 'sub' }, `Bonus : ${fmtPct(sel.bonus)} d'argent et de force`),
-          h('div', { class: 'sub' }, `Tu en as ${sel.list.length}, dont ${sel.eq} équipé${sel.eq > 1 ? 's' : ''}.${sel.shiny ? '' : ' 6 identiques font 1 brillant (×3).'}`)),
+          h('div', { class: 'sub' }, `Tu en as ${sel.list.length}, dont ${sel.eq} équipé${sel.eq > 1 ? 's' : ''}.${sel.shiny ? '' : ' 6 identiques font 1 brillant (×' + SHINY_MULT + ').'}`)),
         h('div', { class: 'actions' },
           h('button', { class: 'btn', disabled: free <= 0 || s.equipped.length >= slots, onclick: () => { g.equip(sel.list.find(x => !s.equipped.includes(x.uid)).uid); this.rerender(); } }, 'Équiper'),
           h('button', { class: 'btn grey', disabled: sel.eq <= 0, onclick: () => { g.unequip(sel.list.find(x => s.equipped.includes(x.uid)).uid); this.rerender(); } }, 'Retirer'),
@@ -326,15 +361,17 @@ export class UI {
   }
 
   openIndex() {
+    this.idxWorld = WD.n;
     this.openPanel('Index des esprits', (b) => {
-      const s = this.g.state;
-      const found = SPIRITS.filter(x => s.discovered[x.id]).length;
-      b.append(h('div', { class: 'name' }, `Trouvés : ${found} / ${SPIRITS.length}`),
+      const s = this.g.state, w = this.idxWorld, mine = SPIRITS.filter(x => x.world === w);
+      const found = mine.filter(x => s.discovered[x.id]).length;
+      this.worldTabs(b, () => this.idxWorld, (n) => { this.idxWorld = n; });
+      b.append(h('div', { class: 'name' }, `${WORLDS[w].name} · trouvés : ${found} / ${mine.length}`),
         h('p', { class: 'tiny' }, 'Coche « Relâcher » pour qu\'un esprit déjà trouvé soit relâché dès sa sortie de l\'œuf.'));
-      EGGS.forEach((e, n) => {
+      WORLDS[w].eggs.forEach((e, n) => {
         b.append(h('div', { class: 'egg-title' }, `${e.name} · champ ${n + 1}`));
         const grid = h('div', { class: 'grid' });
-        for (const { def, p } of eggOdds(n)) {
+        for (const { def, p } of eggOdds(n, w)) {
           const known = !!s.discovered[def.id];
           const chk = known ? h('label', { class: 'chk', onclick: (ev) => ev.stopPropagation() },
             h('input', { type: 'checkbox', checked: s.autoRelease[def.id] ? 'checked' : null, onchange: (ev) => this.g.setAutoRelease(def.id, ev.target.checked) }), 'Relâcher') : null;

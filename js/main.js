@@ -1,11 +1,12 @@
 // Les Champs enchantés : boucle de jeu et règles.
 import * as THREE from 'three';
-import { RINGS, TOOLS, BAGS, EGGS, BARRIER_PRICES, FLOWER_MULTS, FLOWERS, GEM_SHOP, MULTI_COUNTS, QUESTS, DAILY, SPIRIT_BY_ID,
+import { WD, WORLDS, NEXT_NAMES, setWorld, TOOLS, BAGS, FLOWER_MULTS, FLOWERS, GEM_SHOP, MULTI_COUNTS, QUESTS, DAILY, SPIRIT_BY_ID,
   WALK_SPEED, CUT_AHEAD, HITS_PER_SECOND, SELL_POS, SELL_R, FIELD_W, FIELD_Z, PLAZA_HALF, PLAZA_BACK, WALL_H, spiritBonus, eggOdds, questReward, fmt } from './data.js';
 import { loadState, saveState, clearSave, exportCode, importCode, todayStr, yesterdayStr } from './save.js';
 import { buildWorld, openRing, hideLocked, gatePos, eggPos, zoneAt, TOOL_STALL, GEM_STALL } from './world.js';
 import { Fields } from './plants.js';
-import { buildPlayer, buildTool, buildBag, animateSpirit, CROP_HEIGHT } from './models.js';
+import { buildPlayer, animateSpirit, fuse } from './models.js';
+import { toolModel, bagModel } from './laine-objets.js';
 import { buildSpirit } from './forms.js';
 import { PX } from './cultures.js';
 import { Controls } from './controls.js';
@@ -18,13 +19,25 @@ const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPrefere
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 renderer.setSize(innerWidth, innerHeight);
 renderer.autoClear = false;
-const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.3, 900);
+const camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.3, 1500);
 
 let state = loadState();
 const sound = new Sound();
-const W = buildWorld(scene);
-const fields = new Fields(scene);
+// ---------- les mondes ----------
+// Chaque monde est construit la première fois qu'on y va, puis gardé. scene, W et fields sont ceux du monde où l'on est.
+let scene = null, W = null, fields = null;
+const built = {};
+function loadWorld(n) {
+  if (!built[n]) {
+    const w = buildWorld(n), rings = state.worlds[n].rings;
+    for (let k = 1; k < rings; k++) openRing(w, k, true);
+    hideLocked(w, rings);
+    if (state.worlds[n + 1] && WORLDS[n + 1]) w.openPortal(true);
+    built[n] = { W: w, scene: w.scene, fields: new Fields(w.scene, WORLDS[n], w.particles) };
+  }
+  ({ W, scene, fields } = built[n]);
+}
+setWorld(state.world); loadWorld(state.world);
 
 const game = { state, sound };
 const controls = new Controls(canvas, document.getElementById('ui'));
@@ -38,20 +51,22 @@ const player = { x: SELL_POS.x, z: SELL_POS.z + 2, face: Math.PI, moving: false,
 let toolInfo = null, bagObj = null;
 function equipVisuals() {
   if (toolInfo) P.toolMount.remove(toolInfo.obj);
-  toolInfo = buildTool(state.tool); P.toolMount.add(toolInfo.obj);
+  toolInfo = toolModel(state.tool); P.toolMount.add(toolInfo.obj);
+  if (toolInfo.seated) toolInfo.obj.position.y = -0.62;   // l'engin reste posé au sol, seul le personnage est en hauteur
   if (bagObj) P.bagMount.remove(bagObj);
-  bagObj = buildBag(state.bag); P.bagMount.add(bagObj);
+  bagObj = bagModel(state.bag); P.bagMount.add(bagObj);
 }
 const cam = { yaw: 0, pitch: 0.5, dist: 13, tx: player.x, ty: 1.6, tz: player.z };
 
 // ---------- esprits qui suivent ----------
 let followers = [];
 function rebuildFollowers() {
-  for (const f of followers) { scene.remove(f.obj); f.obj.traverse(o => { if (o.isSprite) o.material.dispose(); }); }
+  for (const f of followers) { scene.remove(f.obj); f.obj.traverse(o => { if (o.isSprite) o.material.dispose(); else if (o.userData.fused) o.geometry.dispose(); }); }
   followers = state.equipped.map((uid, i) => {
     const sp = state.spirits.find(s => s.uid === uid); if (!sp) return null;
     const def = SPIRIT_BY_ID[sp.id];
     const obj = buildSpirit(def, sp.shiny);
+    fuse(obj, (t) => animateSpirit(obj, t), [obj.userData.body]);
     const size = def.r === 5 ? 1.9 : 0.7;
     obj.scale.setScalar(size);
     obj.position.set(player.x, 1.5, player.z);
@@ -66,6 +81,9 @@ const mult = () => 1 + game.spiritBonusTotal();
 const force = () => TOOLS[state.tool].force * mult();
 const moneyMult = () => TOOLS[state.tool].money * mult();
 const bagCap = () => BAGS[state.bag].cap;
+// une plante prend plus ou moins de places selon le monde ; un sac trop petit en porte quand même une
+const bagRoom = () => Math.max(state.bagCount === 0 ? 1 : 0, Math.floor((bagCap() - state.bagCount) / WD.places));
+const bagFull = () => bagRoom() === 0;
 const slots = () => 3 + state.up.slots;
 const reserveCap = () => 50 + 25 * state.up.reserve;
 
@@ -90,12 +108,16 @@ function checkQuests() {
 
 // ---------- actions ----------
 const sellScreen = () => { const v = new THREE.Vector3(0, 2.4, 4.4).project(camera); return { x: (v.x * 0.5 + 0.5) * innerWidth, y: (-v.y * 0.5 + 0.5) * innerHeight }; };
-game.sell = () => {
-  if (state.bagCount <= 0) return;
+function emptyBag(instant) {
   const gain = state.bagValue;
   state.money += gain; state.stats.money += gain;
   state.bagCount = 0; state.bagValue = 0;
-  fields.regrowAll(false);
+  fields.regrowAll(instant);
+  return gain;
+}
+game.sell = () => {
+  if (state.bagCount <= 0) return;
+  const gain = emptyBag(false);
   sound.play('sell');
   const s = sellScreen(); ui.coinBurst(s.x, s.y, 14);
   ui.floatAt(`+${fmt(gain)}`, new THREE.Vector3(player.x, 3, player.z), '#ffe25a', 1.4, 1.5);
@@ -109,15 +131,17 @@ game.sellFromField = () => {
   game.teleport(-1);
   setTimeout(() => game.sell(), 280);
 };
+// Le prochain outil (ou sac) à acheter ici : dans l'ordre, mais le premier d'un nouveau monde est ouvert à tous
+const nextToBuy = game.nextToBuy = (list, owned) => list.findIndex((it, i) => i > owned && (it.w || 1) === WD.n);
 game.buyTool = (i) => {
-  const t = TOOLS[i]; if (i !== state.tool + 1 || state.money < t.price) return;
+  const t = TOOLS[i]; if (i !== nextToBuy(TOOLS, state.tool) || state.money < t.price) return;
   state.money -= t.price; state.tool = i; equipVisuals(); sound.play('buy');
   ui.toast(`Nouvel outil : ${t.name}`); game.save(); ui.rerender();
 };
 game.buyBag = (i) => {
-  const b = BAGS[i]; if (i !== state.bag + 1 || state.money < b.price) return;
+  const b = BAGS[i]; if (i !== nextToBuy(BAGS, state.bag) || state.money < b.price) return;
   state.money -= b.price; state.bag = i; equipVisuals(); sound.play('buy');
-  ui.toast(`Nouveau sac : ${b.name} (${fmt(b.cap)} plantes)`); game.save(); ui.rerender();
+  ui.toast(`Nouveau sac : ${b.name} (${fmt(b.cap)} places)`); game.save(); ui.rerender();
 };
 game.buyGem = (key) => {
   const it = GEM_SHOP.find(x => x.key === key), lvl = state.up[key];
@@ -126,14 +150,24 @@ game.buyGem = (key) => {
   ui.toast(`${it.name} : niveau ${state.up[key]}`); ui.refreshContext(); game.save(); ui.rerender();
 };
 game.payBarrier = (n) => {
-  const price = BARRIER_PRICES[n];
+  const price = WD.barriers[n];
   if (n !== state.rings || state.money < price) return;
   state.money -= price; state.rings++; state.stats.rings++;
   openRing(W, n, false); sound.play('barrier');
   // poussière le long du mur qui s'enfonce, surtout près du joueur
   for (let k = 0; k < 70; k++) { const x = k < 40 ? player.x + (Math.random() - 0.5) * 30 : (Math.random() - 0.5) * FIELD_W; W.particles.emit(x, 0.6, FIELD_Z[n] - 1, Math.random() < 0.5 ? '#e8dcc0' : '#ffffff', 2, 1.5, 3, 2, 1.4); }
-  ui.toast(`Champ ${n + 1} ouvert : ${RINGS[n].crop} !`);
-  if (state.rings >= 6) setTimeout(() => ui.toast('Bravo ! Les six champs sont ouverts. Le monde 2 arrive bientôt.'), 1500);
+  ui.toast(`Champ ${n + 1} ouvert : ${WD.rings[n].crop} !`);
+  if (state.rings >= 6) setTimeout(() => ui.toast(WORLDS[WD.n + 1] ? `Bravo ! Les six champs sont ouverts. Le portail vers « ${WORLDS[WD.n + 1].name} » est tout au fond.` : `Bravo ! Les six champs sont ouverts. Le monde ${WD.n + 1} arrive bientôt.`), 1500);
+  checkQuests(); ui.refreshContext(); game.save();
+};
+// le portail, au bout du champ 6 : payé une fois pour toutes, dans la monnaie du monde qu'on quitte
+game.payPortal = () => {
+  const n = WD.n + 1;
+  if (!WORLDS[n] || state.worlds[n] || state.rings < 6 || state.money < WD.portal) return;
+  state.money -= WD.portal; state.worlds[n] = { money: 0, rings: 1 }; state.stats.rings++;
+  W.openPortal(false); sound.play('portal');
+  for (let k = 0; k < 90; k++) { const a = Math.random() * 6.283; W.particles.emit(Math.cos(a) * 3.6, 4 + Math.sin(a) * 4, FIELD_Z[6] - 1.6, ['#ffb3c4', '#fff3a8', '#a9d8ff', '#d3bcff'][k % 4], 2, 2.5, 3, 3, 1.5); }
+  ui.toast(`Le portail vers « ${WORLDS[n].name} » est ouvert !`);
   checkQuests(); ui.refreshContext(); game.save();
 };
 game.equip = (uid) => { if (state.equipped.length >= slots() || state.equipped.includes(uid)) return; state.equipped.push(uid); rebuildFollowers(); game.save(); };
@@ -172,7 +206,7 @@ function rollSpirit(n) {
 let autoEgg = -1;
 game.openEgg = async (n, count, fast = false) => {
   if (opener.active || n >= state.rings) return false;
-  const price = EGGS[n].price * count;
+  const price = WD.eggs[n].price * count;
   if (state.money < price) { sound.play('error'); return false; }
   if (reserveCap() - state.spirits.length < count) { sound.play('error'); ui.toast('Réserve pleine ! Relâche ou fusionne des esprits.'); return false; }
   state.money -= price;
@@ -189,7 +223,7 @@ game.openEgg = async (n, count, fast = false) => {
   game.save();
   ui.setContext(null); ui.showSell(false);
   controls.reset(); controls.enabled = false;
-  await opener.open(n, results, fast);
+  await opener.open(WD.n, n, results, fast);
   controls.enabled = !ui.panelOpen;
   checkQuests(); ui.refreshContext(); game.save();
   return true;
@@ -198,7 +232,7 @@ game.startAuto = async (n) => {
   if (autoEgg >= 0 || opener.active) return;
   autoEgg = n; ui.stopAuto.classList.add('show');
   while (autoEgg === n) {
-    const e = EGGS[n], multi = MULTI_COUNTS[state.up.multi];
+    const e = WD.eggs[n], multi = MULTI_COUNTS[state.up.multi];
     const count = Math.max(1, Math.min(multi, Math.floor(state.money / e.price)));
     const ep = eggPos(n);
     if (state.money < e.price || Math.hypot(player.x - ep.x, player.z - ep.z) > 4) break;
@@ -210,16 +244,42 @@ game.startAuto = async (n) => {
 };
 game.stopAuto = () => { autoEgg = -1; ui.stopAuto.classList.remove('show'); };
 
+function placeAt(n) {
+  if (n < 0) { player.x = SELL_POS.x; player.z = SELL_POS.z + 2; player.face = Math.PI; cam.yaw = 0; }
+  else {
+    // on arrive dans le champ, assez loin de la porte pour que l'arche ne cache pas la vue
+    player.x = 0; player.z = FIELD_Z[n] + 12; player.face = 0; cam.yaw = Math.PI; cam.pitch = 0.55;
+  }
+  cam.tx = player.x; cam.tz = player.z;
+}
 game.teleport = (n) => {
   sound.play('whoosh'); ui.flash();
-  setTimeout(() => {
-    if (n < 0) { player.x = SELL_POS.x; player.z = SELL_POS.z + 2; player.face = Math.PI; cam.yaw = 0; }
-    else {
-      // on arrive dans le champ, assez loin de la porte pour que l'arche ne cache pas la vue
-      player.x = 0; player.z = FIELD_Z[n] + 12; player.face = 0; cam.yaw = Math.PI; cam.pitch = 0.55;
-    }
-    cam.tx = player.x; cam.tz = player.z;
-  }, 120);
+  setTimeout(() => placeAt(n), 120);
+};
+// Voyage vers un autre monde ouvert (par le portail ou la téléportation). Le sac est vendu au départ : sa récolte vaut la monnaie d'ici.
+let travelling = false;
+const nextFrames = (k) => new Promise(r => { const f = () => (k-- > 0 ? requestAnimationFrame(f) : r()); f(); });
+game.travel = async (n, where = -1) => {
+  if (n === state.world) { game.teleport(where); return; }
+  if (travelling || opener.active || !state.worlds[n] || !WORLDS[n]) return;
+  travelling = true; game.stopAuto(); controls.reset(); controls.enabled = false; ui.setContext(null); ui.showSell(false); ui.showSellFar(false);
+  const gain = state.bagCount > 0 ? emptyBag(true) : 0, coins = WD.coins;
+  sound.play('portal');
+  await ui.voyage(WORLDS[n].name);
+  try {
+    scene.remove(P.root); for (const f of followers) scene.remove(f.obj);
+    state.world = n; setWorld(n); loadWorld(n);
+    scene.add(P.root); for (const f of followers) { scene.add(f.obj); f.obj.position.set(0, 1.5, 0); }
+    placeAt(where); for (const f of followers) f.obj.position.set(player.x, 1.5, player.z);
+    stallInside = null; wasFull = false; ui.worldChanged(); checkQuests(); game.save();
+    await nextFrames(3);
+  } finally { ui.voyage(null); travelling = false; controls.enabled = !ui.panelOpen; }
+  if (gain) ui.toast(`Ton sac a été vendu avant le départ : +${fmt(gain)} ${coins}`);
+  if (!state.seen[n]) {
+    state.seen[n] = true; game.save();
+    ui.toast(`Bienvenue dans « ${WORLDS[n].name} » ! Ici, on gagne des ${WD.coins}.`);
+    if (WD.places > 1) setTimeout(() => ui.toast(`Les plantes sont plus grosses : chacune prend ${WD.places} places dans le sac.`), 2800);
+  }
 };
 game.skipTutorial = () => { state.tuto.done = true; ui.setBanner(null); ui.pulseSpirits(false); W.arrow.visible = false; W.beacon.visible = false; game.save(); };
 game.copySave = async (area) => {
@@ -273,7 +333,7 @@ function collide(x, z) {
       x = s.x + lx * c + lz * sn; z = s.z - lx * sn + lz * c;
     }
   }
-  // haies du monde : l'espace du moulin, puis les champs, et le mur du premier champ fermé
+  // haies de laine ou de feuilles : l'espace du moulin, puis les champs, et le mur du premier champ fermé
   const HW = FIELD_W / 2 - 1.3, PH = PLAZA_HALF - 1.3, front = FIELD_Z[0] + 1.3;
   const zMax = (state.rings < 6 ? FIELD_Z[state.rings] : FIELD_Z[6]) - 1.3;
   x = Math.max(-HW, Math.min(HW, x));
@@ -290,23 +350,24 @@ const ring1Point = { x: 0, z: FIELD_Z[0] + 9 };
 const stallFront = (s) => ({ x: s.x + Math.sin(s.rot) * 3, z: s.z + Math.cos(s.rot) * 3 });
 function tutorial() {
   const t = state.tuto;
+  if (WD.n !== 1) { ui.hands(false, false); ui.setBanner(null); W.arrow.visible = W.beacon.visible = false; return; }
   ui.hands(playing && !t.moved, playing && !(t.cammed && t.cut));
   if (controls.moved && !t.moved) { t.moved = true; game.save(); }
   if (controls.cammed && !t.cammed) { t.cammed = true; game.save(); }
   if (t.done || !playing) { W.arrow.visible = false; W.beacon.visible = false; ui.setBanner(null); return; }
   let text = null, target = null;
-  const full = state.bagCount >= bagCap();
+  const full = bagFull();
   switch (t.step) {
     case 0: if (full) { t.step = 1; break; } text = "Va dans l'herbe du champ 1 et garde le doigt à droite de l'écran pour faucher"; target = ring1Point; break;
     case 1: text = 'Ta poche est pleine : touche « Vendre » à côté d\'elle'; target = SELL_POS; break;
     case 2:
       if (state.stats.eggs > 0) { t.step = 3; break; }
-      if (state.money < EGGS[0].price) { text = 'Fauche et vends encore pour avoir 30 pièces'; target = full ? SELL_POS : ring1Point; }
-      else { text = "Va à l'œuf d'herbe et ouvre-le (30 pièces)"; target = eggPos(0); }
+      if (state.money < WD.eggs[0].price) { text = `Fauche et vends encore pour avoir ${fmt(WD.eggs[0].price)} pièces`; target = full ? SELL_POS : ring1Point; }
+      else { text = `Va à l'œuf d'herbe et ouvre-le (${fmt(WD.eggs[0].price)} pièces)`; target = eggPos(0); }
       break;
     case 3: if (state.equipped.length > 0) { t.step = 4; ui.pulseSpirits(false); break; } text = 'Ouvre le panneau Esprits et touche « Meilleurs »'; ui.pulseSpirits(true); break;
     case 4: if (state.bag >= 1) { t.step = 5; break; } if (state.money >= BAGS[1].price) { text = 'Achète la sacoche chez le marchand-taupe'; target = stallFront(STALLS[0]); } break;
-    case 5: if (state.rings >= 2) { t.done = true; ui.toast('Tutoriel terminé. À toi de jouer !'); game.save(); break; } if (state.money >= BARRIER_PRICES[1]) { text = `Ouvre le champ 2 (${fmt(BARRIER_PRICES[1])} pièces)`; target = gatePos(1, -2); } break;
+    case 5: if (state.rings >= 2) { t.done = true; ui.toast('Tutoriel terminé. À toi de jouer !'); game.save(); break; } if (state.money >= WD.barriers[1]) { text = `Ouvre le champ 2 (${fmt(WD.barriers[1])} pièces)`; target = gatePos(1, -2); } break;
   }
   ui.setBanner(text);
   if (target) {
@@ -320,15 +381,17 @@ function tutorial() {
 // ---------- contexte (près d'un œuf, d'une barrière, d'une échoppe, du moulin) ----------
 let stallInside = null;
 function context() {
-  if (opener.active) return;
+  if (opener.active || travelling) return;
   const nearSell = Math.hypot(player.x - SELL_POS.x, player.z - SELL_POS.z) < SELL_R;
   ui.showSell(nearSell && state.bagCount > 0 && !ui.panelOpen);
-  ui.showSellFar(playing && !nearSell && state.bagCount >= bagCap() && !ui.panelOpen);
+  ui.showSellFar(playing && !nearSell && bagFull() && !ui.panelOpen);
   let kind = null, data = null;
   for (let n = 0; n < state.rings; n++) { const e = eggPos(n); if (Math.hypot(player.x - e.x, player.z - e.z) < 3.4) { kind = 'egg'; data = { n }; } }
   // n'importe où le long du mur du prochain champ, ou du bout du monde
-  if (!kind && state.rings < 6 && player.z > FIELD_Z[state.rings] - 5) { kind = 'barrier'; data = { n: state.rings, price: BARRIER_PRICES[state.rings] }; }
-  if (!kind && state.rings >= 6 && player.z > FIELD_Z[6] - 5) { kind = 'world2'; data = {}; }
+  if (!kind && state.rings < 6 && player.z > FIELD_Z[state.rings] - 5) { kind = 'barrier'; data = { n: state.rings, price: WD.barriers[state.rings] }; }
+  if (!kind && state.rings >= 6 && player.z > FIELD_Z[6] - 5) { kind = 'portal'; data = { n: WD.n + 1, price: WD.portal, open: !!state.worlds[WD.n + 1] }; }
+  // on traverse le portail à pied
+  if (W.portal && W.portalT >= 1 && player.moving && player.z > FIELD_Z[6] - 2.4 && Math.abs(player.x) < 2.9) { game.travel(WD.n + 1); return; }
   let inStall = null;
   STALLS.forEach((s, i) => { const f = stallFront(s); if (Math.hypot(player.x - f.x, player.z - f.z) < 3) inStall = i; });
   if (inStall !== null) { kind = 'stall'; data = { which: inStall === 0 ? 'tools' : 'gems' }; }
@@ -353,7 +416,7 @@ function project(v) {
 function updatePlayer(dt) {
   const inp = controls.input();
   const mag = Math.hypot(inp.x, inp.y);
-  player.moving = mag > 0.05 && playing && !opener.active;
+  player.moving = mag > 0.05 && playing && !opener.active && !travelling;
   if (player.moving) {
     const f = { x: -Math.sin(cam.yaw), z: -Math.cos(cam.yaw) }, r = { x: Math.cos(cam.yaw), z: -Math.sin(cam.yaw) };
     const dx = f.x * inp.y + r.x * inp.x, dz = f.z * inp.y + r.z * inp.x;
@@ -391,6 +454,7 @@ function animatePlayer(dt) {
     case 'sweep': o.rotation.y = working || player.moving ? Math.sin(t * 7) * 0.75 : 0; break;
     case 'push': break;
     case 'brush': ti.swingGroup.rotation.y = working || player.moving ? Math.sin(t * 6) * 0.5 : 0; break;
+    case 'buzz': o.rotation.y = working ? Math.sin(t * 8) * 0.6 : 0; P.armR.rotation.y = o.rotation.y * 0.6; ti.buzz.position.x = Math.sin(t * 60) * 0.012; break;
     case 'drive': for (const w of ti.wheels) if (player.moving) w.rotation.x += dt * 8; break;
   }
   for (const s of ti.spin) if (player.moving || working || s.axis === 'y') s.o.rotation[s.axis] += dt * s.k * (player.moving || working ? 1 : 0.2);
@@ -400,8 +464,7 @@ function animatePlayer(dt) {
 function updateCutting(dt) {
   if (!playing || opener.active) { player.working = 0; return; }
   const cx = player.x + Math.sin(player.face) * CUT_AHEAD, cz = player.z + Math.cos(player.face) * CUT_AHEAD;
-  const cap = bagCap();
-  const full = state.bagCount >= cap;
+  const full = bagFull();
   if (full && !wasFull) {
     sound.play('bagFull');
     ui.floatAt('Sac plein !', new THREE.Vector3(player.x, 3.2, player.z), '#ff8a6a', 1.8, 0.5);
@@ -414,29 +477,28 @@ function updateCutting(dt) {
   const period = 1 / HITS_PER_SECOND;
   while (hitAcc >= period) {
     hitAcc -= period;
-    const res = fields.hit(cx, cz, force(), cap - state.bagCount, state.rings);
+    const res = fields.hit(cx, cz, force(), bagRoom(), state.rings);
     if (!res.touched) continue;
     player.working = 0.4;
     if (!state.tuto.cut) state.tuto.cut = true;
     if (cutSoundT <= 0) { sound.play('cut', state.tool); cutSoundT = 0.2; }
-    if (res.cut.length === 0) sound.play('hard');
+    if (res.cut.length === 0) sound.play('hard', WD.n);
     const mm = moneyMult();
     for (const c of res.cut) {
-      const ring = RINGS[c.ring];
+      const ring = WD.rings[c.ring];
       const value = ring.value * (c.kind ? FLOWER_MULTS[c.kind - 1] : 1) * mm;
-      state.bagCount++; state.bagValue += value; state.stats.cut++;
-      W.particles.emit(c.x, 0.35 + CROP_HEIGHT[c.ring] * 0.4, c.z, c.color, 4, 2.2, 3.2, 9, 0.6);
+      state.bagCount += WD.places; state.bagValue += value; state.stats.cut++;
       if (c.kind) {
         state.stats.flowers++;
         const fl = FLOWERS[ring.flowers[c.kind - 1]];
-        W.particles.emit(c.x, CROP_HEIGHT[c.ring] + 0.3, c.z, fl.petals, 6, 1.4, 2.5, 3, 0.9);
-        W.particles.emit(c.x, CROP_HEIGHT[c.ring] + 0.3, c.z, '#fff6a0', 6, 1.2, 2.5, 1.5, 0.9);
-        ui.floatAt(`+${fmt(value)}`, new THREE.Vector3(c.x, CROP_HEIGHT[c.ring] + 0.8, c.z), '#ffe25a', 1.2, 1.2);
+        W.particles.emit(c.x, c.h + 0.3, c.z, fl.petals, 6, 1.4, 2.5, 3, 0.9);
+        W.particles.emit(c.x, c.h + 0.3, c.z, '#fff6a0', 6, 1.2, 2.5, 1.5, 0.9);
+        ui.floatAt(`+${fmt(value)}`, new THREE.Vector3(c.x, c.h + 0.8, c.z), '#ffe25a', 1.2, 1.2);
         sound.play('flower');
       }
     }
     if (res.cut.length) checkQuests();
-    if (state.bagCount >= cap) break;
+    if (bagFull()) break;
   }
   cutSoundT -= dt;
 }
@@ -497,10 +559,10 @@ function frame() {
   updateCamera(dt);
   W.update(dt, time, player.x, player.z);
   W.sky.position.copy(camera.position);
-  fields.update(dt, camera, player.x, player.z, state.rings);
+  fields.update(dt, camera, player.x, player.z, state.rings, time);
   opener.update(dt, time);
   if (playing) { context(); tutorial(); }
-  sound.ambience(dt, zoneAt(player.x, player.z), Math.hypot(player.x, player.z));
+  sound.ambience(dt, zoneAt(player.x, player.z), Math.hypot(player.x, player.z), WD.n);
   sound.setEngine(state.tool, player.moving || player.working > 0);
   ui.updateFloaters(dt, project);
   lastHud += dt;
@@ -523,12 +585,10 @@ window.addEventListener('resize', resize);
 window.addEventListener('orientationchange', () => setTimeout(resize, 200));
 
 // ---------- démarrage ----------
-for (let n = 1; n < state.rings; n++) openRing(W, n, true);
-hideLocked(W, state.rings);
 equipVisuals();
 rebuildFollowers();
-ui.refresh();
+ui.worldChanged(); ui.refresh();
 document.getElementById('loading').classList.add('hidden');
 requestAnimationFrame(frame);
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
-window.__game = { state: () => state, game, player, fields, cam, W };
+window.__game = { state: () => state, equip: equipVisuals, game, player, cam, camera, playerRoot: P.root, renderer, get fields() { return fields; }, get W() { return W; } };

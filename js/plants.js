@@ -1,20 +1,27 @@
 // Les champs : des touffes sur six grands rectangles en ligne, coupe, chaume, fleurs rares, repousse, barres de vie.
 import * as THREE from 'three';
-import { RINGS, TUFT_SPACING, CUT_RADIUS, FLOWER_CHANCES, FIELD_W, FIELD_Z } from './data.js';
+import { TUFT_SPACING, CUT_RADIUS, FLOWER_CHANCES, FIELD_W, FIELD_Z } from './data.js';
 import { cropGeometry, flowerGeometry, vtoon, glowTexture, starTexture, gradient, CROP_HEIGHT } from './models.js';
 import { FLOWERS } from './data.js';
 import { eggPos, gatePos } from './world.js';
+import { LAINE } from './laine-champs.js';
 
-const TILE = 30;                       // les champs sont découpés en carrés de 30 m (un paquet de touffes chacun)
 const X0 = -FIELD_W / 2, Z0 = FIELD_Z[0];
 const MARGIN = 1.3;                    // pas de touffes contre les haies et les murs
-const CROP_COLORS = ['#6fcf4a', '#f2c94c', '#4cbb56', '#9a7fd8', '#b5d24e', '#ffc21a'];
+// Ce que chaque monde fait pousser. tile : côté des carrés (un paquet de touffes chacun) ; lods : la touffe de près, puis de plus en plus
+// simple au-delà des distances dist ; far : un champ entier, d'un seul bloc, au-delà de farDist ; trace : ce qui reste après la coupe (sinon, la touffe est tassée en chaume) ; effects : morceaux qui s'envolent.
+const PRAIRIE = {
+  tile: 30, dist: [], heights: CROP_HEIGHT, colors: ['#6fcf4a', '#f2c94c', '#4cbb56', '#9a7fd8', '#b5d24e', '#ffc21a'], stem: 0.6,
+  mat: () => vtoon({ side: THREE.DoubleSide }), lods: (i) => [cropGeometry(i)], flower: (f, stem, key) => flowerGeometry(key, stem),
+};
+const CROPS = { 1: PRAIRIE, 2: LAINE };
 
 function rng(seed) { let s = seed >>> 0; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
 
 export class Fields {
-  constructor(scene) {
-    this.scene = scene;
+  constructor(scene, world, particles) {
+    const RINGS = this.rings = world.rings, crops = this.crops = CROPS[world.n], TILE = crops.tile, CROP_HEIGHT = crops.heights;
+    this.scene = scene; this.particles = particles;
     const nx = Math.ceil(FIELD_W / TUFT_SPACING), nz = Math.ceil((FIELD_Z[6] - FIELD_Z[0]) / TUFT_SPACING);
     this.nx = nx; this.nz = nz;
     this.grid = new Int32Array(nx * nz).fill(-1);
@@ -50,14 +57,16 @@ export class Fields {
     tmp.forEach(p => { const k = p.ring * SECTORS + p.sector; counts[k] = (counts[k] || 0) + 1; });
     this.meshes = [];
     const meshOf = {};
-    const geos = RINGS.map((_, i) => cropGeometry(i));
-    const mat = vtoon({ side: THREE.DoubleSide });
+    const geos = this.geos = RINGS.map((_, i) => crops.lods(i));
+    this.traceGeo = crops.trace ? RINGS.map((_, i) => crops.trace(i)) : null;
     for (let ring = 0; ring < 6; ring++) for (let s = 0; s < SECTORS; s++) {
       const k = ring * SECTORS + s; if (!counts[k]) continue;
-      const im = new THREE.InstancedMesh(geos[ring], mat, counts[k]);
+      const im = new THREE.InstancedMesh(geos[ring][geos[ring].length - 1], crops.mat(ring), counts[k]);
       im.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(counts[k] * 3).fill(1), 3);
       im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-      im.userData.fill = 0; im.userData.ring = ring;
+      im.userData.fill = 0; im.userData.ring = ring; im.userData.cap = counts[k];
+      const tx = s % tilesX, tz = Math.floor(s / tilesX);
+      im.userData.box = [X0 + tx * TILE, FIELD_Z[ring] + tz * TILE, X0 + (tx + 1) * TILE, FIELD_Z[ring] + (tz + 1) * TILE];
       meshOf[k] = this.meshes.length; this.meshes.push(im); scene.add(im);
     }
     tmp.forEach((p, i) => {
@@ -65,10 +74,20 @@ export class Fields {
       this.hp[i] = RINGS[p.ring].hp; this.grid[p.cell] = i; this.ringCount[p.ring]++;
       const mi = meshOf[p.ring * SECTORS + p.sector]; const im = this.meshes[mi];
       this.meshIdx[i] = mi; this.inst[i] = im.userData.fill++;
+      if (crops.seeds) im.instanceColor.setX(this.inst[i], (i * 0.618034) % 1);   // une couleur de palette par touffe
     });
+    // les mêmes touffes, très simples, en un seul bloc par champ : c'est lui qu'on voit de loin
+    this.far = crops.far ? RINGS.map((_, ring) => {
+      const im = new THREE.InstancedMesh(crops.far(ring), crops.mat(ring), this.ringCount[ring]);
+      im.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(this.ringCount[ring] * 3), 3); im.visible = false; im.userData.fill = 0; scene.add(im); return im;
+    }) : null;
+    if (this.far) {
+      this.farInst = new Int32Array(N);
+      for (let i = 0; i < N; i++) { const f = this.far[this.ring[i]], k = this.farInst[i] = f.userData.fill++; f.instanceColor.setX(k, this.meshes[this.meshIdx[i]].instanceColor.getX(this.inst[i])); }
+    }
     this._m = new THREE.Matrix4(); this._q = new THREE.Quaternion(); this._p = new THREE.Vector3(); this._s = new THREE.Vector3(); this._e = new THREE.Euler();
     for (let i = 0; i < N; i++) this.writeCrop(i, 1, false);
-    for (const im of this.meshes) { im.instanceMatrix.needsUpdate = true; im.computeBoundingSphere(); }
+    for (const im of this.far ? this.meshes.concat(this.far) : this.meshes) { im.instanceMatrix.needsUpdate = true; im.computeBoundingSphere(); }
     // fleurs rares : une InstancedMesh par champ et par fleur
     // elles brillent un peu d'elles-mêmes (couleur de la fleur ajoutée en lumière)
     const fmat = new THREE.MeshToonMaterial({ color: '#ffffff', vertexColors: true, gradientMap: gradient(), side: THREE.DoubleSide });
@@ -77,7 +96,7 @@ export class Fields {
     };
     this.flowerMeshes = RINGS.map((ring, i) => ring.flowers.map((key, slot) => {
       const cap = Math.ceil(this.ringCount[i] * FLOWER_CHANCES[slot] * 2.2) + 12;
-      const im = new THREE.InstancedMesh(flowerGeometry(key, CROP_HEIGHT[i] + 0.6), fmat, cap);
+      const im = new THREE.InstancedMesh(crops.flower(FLOWERS[key], CROP_HEIGHT[i] + crops.stem, key), fmat, cap);
       im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       im.count = 0; im.frustumCulled = false; scene.add(im);
       return im;
@@ -110,6 +129,7 @@ export class Fields {
     this.glowT = 0;
     this.damaged = new Set();
     this.growing = []; this.growT = 0;
+    this.fx = crops.effects ? crops.effects(scene, particles) : null;
     this.buildBars(scene);
     this.regrowAll(true);
   }
@@ -125,6 +145,10 @@ export class Fields {
     const im = this.meshes[this.meshIdx[i]], k = this.inst[i];
     im.setMatrixAt(k, this.matrix(i, sy, grow));
     if (upload) { im.instanceMatrix.addUpdateRange(k * 16, 16); im.instanceMatrix.needsUpdate = true; }
+    if (this.far) {
+      const f = this.far[this.ring[i]], n = this.farInst[i]; f.setMatrixAt(n, this._m);
+      if (upload) { f.instanceMatrix.addUpdateRange(n * 16, 16); f.instanceMatrix.needsUpdate = true; }
+    }
   }
   tint(i, r, g, b) {
     const im = this.meshes[this.meshIdx[i]], k = this.inst[i];
@@ -138,15 +162,30 @@ export class Fields {
     im.instanceMatrix.addUpdateRange(f * 16, 16); im.instanceMatrix.needsUpdate = true;
   }
 
+  // La trace laissée par une touffe coupée (tige nue, bout de fil…), ajoutée dans son carré
+  addTrace(i) {
+    const im = this.meshes[this.meshIdx[i]]; let t = im.userData.trace;
+    if (!t) {
+      t = im.userData.trace = new THREE.InstancedMesh(this.traceGeo[this.ring[i]], this.crops.mat(this.ring[i]), im.userData.cap);
+      t.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(im.userData.cap * 3), 3);
+      t.boundingSphere = im.boundingSphere.clone(); t.count = 0; this.scene.add(t);
+    }
+    const k = t.count++;
+    t.setMatrixAt(k, this.matrix(i, 1)); t.instanceColor.setX(k, im.instanceColor.getX(this.inst[i]));
+    t.instanceMatrix.addUpdateRange(k * 16, 16); t.instanceMatrix.needsUpdate = true; t.instanceColor.needsUpdate = true;
+  }
+
   // Tout repousse d'un coup (à chaque vente), et les fleurs rares sont retirées au sort.
   regrowAll(instant = false) {
+    const RINGS = this.rings, CROP_HEIGHT = this.crops.heights;
     const grown = [];
     for (let i = 0; i < this.N; i++) {
       if (this.cut[i]) grown.push(i);
       this.cut[i] = 0; this.hp[i] = RINGS[this.ring[i]].hp;
     }
     this.damaged.clear();
-    for (const im of this.meshes) { im.instanceColor.array.fill(1); im.instanceColor.clearUpdateRanges(); im.instanceColor.needsUpdate = true; }
+    if (this.traceGeo) { for (const im of this.meshes) if (im.userData.trace) { im.userData.trace.count = 0; im.userData.trace.instanceMatrix.clearUpdateRanges(); } }
+    else for (const im of this.meshes) { im.instanceColor.array.fill(1); im.instanceColor.clearUpdateRanges(); im.instanceColor.needsUpdate = true; }
     // nouvelles fleurs
     const fill = this.flowerMeshes.map(arr => arr.map(() => 0));
     const gfill = [0, 0, 0, 0, 0, 0], col = new THREE.Color();
@@ -204,14 +243,22 @@ export class Fields {
       if (this.hp[i] <= 0) {
         if (res.cut.length < space) {
           this.cut[i] = 1; this.damaged.delete(i);
-          this.writeCrop(i, 0.13); this.tint(i, 0.95, 0.85, 0.55);
+          if (this.traceGeo) { this.writeCrop(i, 1, true, 0); this.addTrace(i); this.burst(i); }
+          else { this.writeCrop(i, 0.13); this.tint(i, 0.95, 0.85, 0.55); this.burst(i); }
           if (this.flowerInst[i] >= 0) this.writeFlower(i, 0);
           if (this.flowerPt[i] >= 0) { const a = this.glows[this.ring[i]].geometry.attributes.position; a.setY(this.flowerPt[i], -50); a.needsUpdate = true; }
-          res.cut.push({ i, ring: this.ring[i], kind: this.kind[i], x: this.px[i], z: this.pz[i], color: CROP_COLORS[this.ring[i]] });
+          res.cut.push({ i, ring: this.ring[i], kind: this.kind[i], x: this.px[i], z: this.pz[i], h: this.crops.heights[this.ring[i]] });
         } else this.hp[i] = 1e-6;
       } else this.damaged.add(i);
     }
     return res;
+  }
+
+  // les brins, pompons ou rubans qui partent quand la plante est coupée
+  burst(i) {
+    const n = this.ring[i], x = this.px[i], z = this.pz[i];
+    if (this.fx) { const im = this.meshes[this.meshIdx[i]]; this.fx.spawn(n, x, z, this.rot[i], this.scl[i], im.instanceColor.getX(this.inst[i])); }
+    else this.particles.emit(x, 0.35 + this.crops.heights[n] * 0.4, z, this.crops.colors[n], 4, 2.2, 3.2, 9, 0.6);
   }
 
   // Les plantes encore debout dans la zone (pour savoir si l'outil travaille)
@@ -240,14 +287,18 @@ export class Fields {
     }
   }
 
-  update(dt, camera, px, pz, rings) {
+  update(dt, camera, px, pz, rings, time = 0) {
+    const RINGS = this.rings, CROP_HEIGHT = this.crops.heights;
+    if (this.crops.time) this.crops.time(time);
+    if (this.fx) this.fx.update(dt);
     // repousse animée
     if (this.growing.length || this.growFlowers) {
       this.growT += dt;
       const k = Math.min(1, this.growT / 0.55);
       const e = 1 + 2.2 * Math.pow(k - 1, 3) + 1.2 * Math.pow(k - 1, 2);
-      for (const i of this.growing) this.writeCrop(i, 1, false, Math.max(0.05, e));
-      for (const im of this.meshes) { im.instanceMatrix.clearUpdateRanges(); im.instanceMatrix.needsUpdate = true; }
+      const touched = new Set();
+      for (const i of this.growing) { this.writeCrop(i, 1, false, Math.max(0.05, e)); touched.add(this.meshes[this.meshIdx[i]]); if (this.far) touched.add(this.far[this.ring[i]]); }
+      for (const im of touched) { im.instanceMatrix.clearUpdateRanges(); im.instanceMatrix.needsUpdate = true; }
       if (this.growFlowers) {
         for (let i = 0; i < this.N; i++) if (this.flowerInst[i] >= 0) this.flowerMeshes[this.ring[i]][this.kind[i] - 1].setMatrixAt(this.flowerInst[i], this.matrix(i, 1, Math.max(0.05, e)));
         this.flowerMeshes.forEach(arr => arr.forEach(im => { im.instanceMatrix.clearUpdateRanges(); im.instanceMatrix.needsUpdate = true; }));
@@ -261,11 +312,23 @@ export class Fields {
     this.glows.forEach((pts, ring) => { pts.visible = ring < rings; });
     // carrés trop loin, et champs encore fermés derrière leur mur : cachés
     const cp = camera.position;
+    const away = (z0, z1) => Math.min(Math.max(0, z0 - pz, pz - z1), Math.max(0, z0 - cp.z, cp.z - z1));
+    const block = this.far && this.far.map((f, ring) => { const on = away(FIELD_Z[ring], FIELD_Z[ring + 1]) > this.crops.farDist; f.visible = on && ring < rings; return on; });
     for (const im of this.meshes) {
+      if (block && block[im.userData.ring]) { im.visible = false; if (im.userData.trace) im.userData.trace.visible = false; continue; }
       const s = im.boundingSphere; if (!s) continue;
       im.visible = im.userData.ring < rings && Math.hypot(s.center.x - cp.x, s.center.z - cp.z) - s.radius < 300;
+      const g = this.geos[im.userData.ring], tr = im.userData.trace;
+      if (g.length === 1 && !tr) continue;
+      // plus le carré est loin du personnage et de la caméra, plus ses touffes sont simples
+      const [x0, z0, x1, z1] = im.userData.box, gap = (x, y, z) => Math.hypot(Math.max(0, x0 - x, x - x1), y, Math.max(0, z0 - z, z - z1));
+      const d = Math.min(gap(px, 0, pz), gap(cp.x, cp.y, cp.z));
+      let l = 0; while (l < this.crops.dist.length && d > this.crops.dist[l]) l++;
+      im.geometry = g[l];
+      if (tr) tr.visible = im.visible && tr.count > 0 && d < this.crops.traceFar;
     }
-    this.flowerMeshes.forEach((arr, ring) => arr.forEach(im => { im.visible = ring < rings; }));
+    // les fleurs d'un champ ne sont dessinées que si on est assez près (leur halo se voit de loin)
+    this.flowerMeshes.forEach((arr, ring) => { const on = ring < rings && pz > FIELD_Z[ring] - 55 && pz < FIELD_Z[ring + 1] + 55; arr.forEach(im => { im.visible = on; }); });
     // barres de vie des plantes entamées proches
     let n = 0;
     if (this.damaged.size) {

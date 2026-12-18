@@ -43,8 +43,8 @@ export class EggOpener {
   }
   resize() { this.cam.aspect = innerWidth / innerHeight; this.cam.updateProjectionMatrix(); }
 
-  // results : [{ def, shiny, released, isNew }]
-  open(eggIndex, results, fast = false) {
+  // world, eggIndex : quel œuf ; results : [{ def, shiny, released, isNew }]
+  open(world, eggIndex, results, fast = false) {
     return new Promise((resolve) => {
       this.clear();
       this.active = true; this.done = resolve; this.t = 0; this.tapped = false; this.fast = fast;
@@ -57,7 +57,7 @@ export class EggOpener {
         let x, y;
         if (n <= 5) { const sp = Math.min(3.2, (halfW * 1.45) / Math.max(1, n - 1)); x = (i - (n - 1) / 2) * sp; y = 0.25; }
         else { const row = i < 4 ? 0 : 1, col = i % 4; x = (col - 1.5) * Math.min(2.6, halfW * 0.42); y = row ? -1.35 : 1.0; }
-        const egg = buildEggArt(1, eggIndex); egg.scale.setScalar(2.2 * k); egg.position.set(x, y, 0); egg.visible = false;
+        const egg = buildEggArt(world, eggIndex); egg.scale.setScalar(2.2 * k); egg.position.set(x, y, 0); egg.visible = false;
         const spirit = buildSpirit(r.def, r.shiny);
         const ss = 2.0 * k * (r.def.r === 5 ? 1.45 : 1);
         spirit.position.set(x, y, 0); spirit.visible = false; spirit.userData.s = ss;

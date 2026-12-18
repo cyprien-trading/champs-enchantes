@@ -1,8 +1,9 @@
-// Le monde 1 : ciel, sol, place du moulin, échoppes, champs en ligne derrière des murs, œufs, décor.
+// Les mondes : la Prairie (dessinée ici) et les Collines de laine (laine.js). Ciel, sol, place du moulin, échoppes, champs en ligne derrière des murs, œufs, décor.
 import * as THREE from 'three';
-import { RINGS, EGGS, BARRIER_PRICES, PLAZA_R, PLAZA_HALF, PLAZA_BACK, FIELD_W, FIELD_Z, WALL_H, SELL_POS, fmt } from './data.js';
+import { WORLDS, NEXT_NAMES, PLAZA_R, PLAZA_HALF, PLAZA_BACK, FIELD_W, FIELD_Z, WALL_H, SELL_POS, fmt } from './data.js';
 import { G, toon, mesh, outline, textSprite, textTexture, glowTexture, animateSpirit } from './models.js';
 import { buildEggDisplay } from './oeufs3d.js';
+import { buildLaine, buildPortal, fitSize } from './laine.js';
 
 // Les portes sont toutes alignées au milieu des champs (x = 0) ; la porte n est à l'entrée du champ n.
 export function gatePos(n, extra = 0) { return { x: 0, z: FIELD_Z[n] + extra }; }
@@ -206,9 +207,30 @@ function pot(color) {
   return g;
 }
 
-// ---------- construction du monde ----------
-export function buildWorld(scene) {
-  const W = { gates: [], walls: [], eggs: [], anims: [] };
+// ---------- construction des mondes ----------
+// Chaque monde a sa propre scène. Le dernier mur annonce le monde suivant, et devient un portail une fois payé.
+export function buildWorld(n) {
+  const scene = new THREE.Scene(), W = { n, scene, gates: [], walls: [], eggs: [], anims: [] };
+  (n === 2 ? laineWorld : prairieWorld)(scene, W);
+  return finish(scene, W);
+}
+// ce qui est écrit sur le dernier mur
+const endLines = (n) => (WORLDS[n + 1] ? [WORLDS[n + 1].name, `${fmt(WORLDS[n].portal)} ${WORLDS[n].coins}`] : [NEXT_NAMES[n + 1], 'bientôt']);
+
+function laineWorld(scene, W) {
+  const { rings, barriers, eggs } = WORLDS[2];
+  const L = buildLaine(scene, { FIELD_W, FIELD_Z, PLAZA_R, PLAZA_HALF, PLAZA_BACK, WALL_H, SELL_POS, TOOL_STALL, GEM_STALL, fields: rings,
+    walls: [...rings.map((r, i) => [`Champ ${i + 1} · ${r.short}`, `${fmt(barriers[i])} pièces`]), endLines(2)], egg: (k) => buildEggDisplay(2, k) });
+  Object.assign(W, { sky: L.sky, mill: L.mill, sellRing: L.sellRing, clouds: L.clouds, anims: L.anims, end: L.walls[6] });
+  for (let n = 1; n < 6; n++) W.walls[n] = { group: L.walls[n], sinking: -1, gone: false };
+  L.eggs.forEach((socle, n) => {
+    const label = textSprite([eggs[n].name, `${fmt(eggs[n].price)} pièces`], 3.8, { size: fitSize(eggs[n].name, 56), colors: ['#ffffff', '#ffd0dc'] });
+    label.position.y = 3.6; socle.add(label); W.eggs[n] = { group: socle, pos: eggPos(n) };
+  });
+}
+
+function prairieWorld(scene, W) {
+  const { rings: RINGS, barriers: BARRIER_PRICES, eggs: EGGS } = WORLDS[1];
   // ciel
   const skyGeo = new THREE.SphereGeometry(600, 24, 12);
   const cols = [], pos = skyGeo.attributes.position, top = new THREE.Color('#4fa8ec'), hor = new THREE.Color('#d6f0ff');
@@ -281,14 +303,15 @@ export function buildWorld(scene) {
     const m4 = new THREE.Matrix4(), p = new THREE.Vector3(), q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1);
     for (let i = 0; i < n; i++) { p.set(-(FIELD_W + 6) / 2 + 2.2 + i * 4.4, WALL_H + 1.4, 0); m4.compose(p, q, one); crenels.setMatrixAt(i, m4); }
     crenels.computeBoundingSphere(); wall.add(crenels);
-    // grande porte en bois côté joueur
-    wall.add(outline(mesh(G.box(7, 8.5, 0.4), woodMat, [0, 4.25, -0.85]), 0.05));
-    for (const y of [1.6, 4.25, 6.9]) wall.add(mesh(G.box(7.1, 0.35, 0.1), ironMat, [0, y, -1.08]));
-    wall.add(mesh(G.box(0.12, 8.5, 0.1), ironMat, [0, 4.25, -1.08]));
-    for (const s of [-1, 1]) wall.add(mesh(G.torus(0.35, 0.07, 6, 14), ironMat, [0.9 * s, 3.6, -1.12]));
-    const opts = { bg: '#ffe07a', color: '#3a2816', stroke: false, size: 58, colors: ['#3a2816', '#8a3a10'] };
-    const big = textSprite(lines, 10, opts); big.position.set(0, 10.4, -1.6); wall.add(big);
-    for (const s of [-1, 1]) { const sm = textSprite(lines, 8, opts); sm.position.set(55 * s, 7, -1.6); wall.add(sm); }
+    // grande porte en bois côté joueur (avec les panneaux, dans un groupe à part : le portail prend leur place)
+    const door = wall.userData.door = new THREE.Group(); wall.add(door);
+    door.add(outline(mesh(G.box(7, 8.5, 0.4), woodMat, [0, 4.25, -0.85]), 0.05));
+    for (const y of [1.6, 4.25, 6.9]) door.add(mesh(G.box(7.1, 0.35, 0.1), ironMat, [0, y, -1.08]));
+    door.add(mesh(G.box(0.12, 8.5, 0.1), ironMat, [0, 4.25, -1.08]));
+    for (const s of [-1, 1]) door.add(mesh(G.torus(0.35, 0.07, 6, 14), ironMat, [0.9 * s, 3.6, -1.12]));
+    const opts = { bg: '#ffe07a', color: '#3a2816', stroke: false, size: fitSize(lines, 58), colors: ['#3a2816', '#8a3a10'] };
+    const big = textSprite(lines, 10, opts); big.position.set(0, 10.4, -1.6); door.add(big);
+    for (const s of [-1, 1]) { const sm = textSprite(lines, 8, opts); sm.position.set(55 * s, 7, -1.6); door.add(sm); }
     return wall;
   };
   RINGS.forEach((ring, n) => {
@@ -311,8 +334,8 @@ export function buildWorld(scene) {
     // l'œuf n'est dessiné que de près (son nom se voit de loin) : il a beaucoup de détails
     W.anims.push((t, px, pz) => { display.visible = Math.hypot(px - ep.x, pz - ep.z) < 75; if (socle.visible && display.visible) display.userData.update(t + n); });
   });
-  // le bout du monde 1
-  buildWall(FIELD_Z[6], ['Monde 2', 'bientôt']);
+  // le bout de la Prairie : le mur qui deviendra le portail
+  W.end = buildWall(FIELD_Z[6], endLines(1));
 
   // arbres et buissons tout autour, au-delà des haies
   {
@@ -350,6 +373,10 @@ export function buildWorld(scene) {
       scene.add(cl); W.clouds.push(cl);
     }
   }
+}
+
+// ---------- ce que tous les mondes ont : flèche, balise, particules, portail, et l'animation ----------
+function finish(scene, W) {
   // flèche du tutoriel et balise
   {
     const arrow = new THREE.Group();
@@ -364,10 +391,20 @@ export function buildWorld(scene) {
   }
 
   W.particles = new Particles(scene);
+  // le dernier mur s'ouvre : sa porte et ses panneaux laissent place au portail vers le monde suivant
+  W.openPortal = (instant) => {
+    if (W.portal) return;
+    if (W.end.userData.door) W.end.userData.door.visible = false;
+    const p = W.portal = buildPortal([WORLDS[W.n + 1].name, 'Traverse !']);
+    p.position.set(0, 0, FIELD_Z[6] - 1.1); p.rotation.y = Math.PI; scene.add(p);
+    W.portalT = instant ? 1 : 0; if (!instant) p.scale.setScalar(0.01);
+    W.anims.push((t, px, pz) => { p.visible = pz > FIELD_Z[3]; if (p.visible) p.userData.update(t); });
+  };
   W.update = (dt, t, px = 0, pz = 0) => {
     for (const f of W.anims) f(t, px, pz);
     W.sellRing.material.opacity = 0.6 + Math.sin(t * 3) * 0.25;
     for (const cl of W.clouds) { cl.position.x += dt * 1.2; if (cl.position.x > 360) cl.position.x = -360; }
+    if (W.portal && W.portalT < 1) { W.portalT = Math.min(1, W.portalT + dt / 1.1); const k = W.portalT - 1; W.portal.scale.setScalar(Math.max(0.01, 1 + 2.4 * k * k * k + 1.4 * k * k)); }
     for (const n in W.walls) {
       const w = W.walls[n];
       if (w.sinking >= 0 && !w.gone) {
